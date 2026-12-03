@@ -931,3 +931,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_COMPLETION253_INDEPENDENT_REVIEW
 - ACCEPT local implementation/preparation, not release acceptance. Verified both packages 53/53, revision 520/520, protected artifacts, exact file diff (6 added/6 modified/0 removed); server and panel unchanged. Independent static contract 73 PASS/1 FAIL (old server pins), model 6/6, targeted Gooby tests 2/2. Full suite author 249 PASS/0 FAIL/16 SKIP on repeat; independent full suite not repeated. Client pin still 2.5.0, release recipes inactive and unexecuted, actual candidate builds/pin changes, licensing and operational approval remain open. Live services and frozen Task89 unchanged. No new assignment. Amsterdam and Stockholm journals updated.
+
+## 2026-12-04 — CHATGPT_FINAL_CANDIDATE_BUILDS_DISPATCH
+- Owner requested next assignment after local completion253-core9 acceptance. Dispatched actual candidate builds A1/A3 (preserved server Core9 for three architectures and original 2.5.3 ARM64 client) to Claude on Stockholm; receipt and processing verified. Sequential guarded T6 builds, reproducibility and provenance, proposals for new pins only. Existing approved/pin/lab/production constraints remain unchanged; A2/A4/A5 and operational admission remain separate. No publication or deployment. Amsterdam and Stockholm journals updated. Completion not yet established.
