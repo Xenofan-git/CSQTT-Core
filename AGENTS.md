@@ -916,3 +916,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-03 — CHATGPT_TASK90_DISPATCH
 - Task90 final release-readiness audit dispatched to Claude on Stockholm; execution start verified. Task89 remains frozen. Scope: final R1–R14 evidence matrix, offline licensing/dependency/provenance and architecture review, release blockers and final report. No new features, unapproved builds, deployment, gate changes or source publication. Completion not yet established.
+
+## 2026-12-04 — CHATGPT_TASK90_INDEPENDENT_REVIEW
+- ACCEPT final readiness audit, not release acceptance. Both review packages 17/17 checksums; frozen Task89 514 files and exact manifest unchanged, earlier protected artifacts verified. Independent offline license outputs 5/5 byte-identical; license audit remains partial. Static integration contract independently reproduced 69 PASS/2 FAIL (server tree digest/reverse patch). Server source remains based on 2.5.0; release parity and actual lifecycle/interoperability remain unproven. R4/R5/R6/R10/R11/R12 unresolved; R7/R8 incomplete. T6 services unchanged and active. Stockholm root full, no writes there; both Amsterdam journals updated. NOT READY, no release, no production changes and no additional numbered task started.
