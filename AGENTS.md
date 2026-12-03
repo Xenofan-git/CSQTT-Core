@@ -922,3 +922,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_SERVER_253_SELECTIVE_PARITY_ADVICE
 - Read official CSQTTR v2.5.3 release notes and checked frozen Task89 source: Small-UDP pin/bulk, refill credit preservation and safe participant IP import already present with targeted tests; dedicated Core instance and installer flags are adapted. Gooby does not require server changes. Recommend retaining adapted server and selectively porting only demonstrated essential gaps, not wholesale replacement. Full parity, release rebuild and operational acceptance are not established. No source, pins, gates or services changed; no new task dispatched.
+
+## 2026-12-04 — OWNER_SERVER_RETAINED_FINAL_IMPLEMENTATION_DISPATCH
+- Owner decision: keep adapted server 2.5.3-core9, no wholesale upstream replacement; original 2.5.3 client remains target. Consolidated final implementation continuation sent to Claude on Stockholm, receipt and processing verified. Scope includes targeted client integration, reproducible server/controller release preparation, source-aware integration contract and licensing evidence. Frozen Task89 and existing release/activation approvals, pins, isolation and live services preserved. No new numbered audit chain. Stockholm filesystem full, Claude reports ENOSPC transcript writes; assignment and both journals archived on Amsterdam. Completion not yet established.
