@@ -925,3 +925,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — OWNER_SERVER_RETAINED_FINAL_IMPLEMENTATION_DISPATCH
 - Owner decision: keep adapted server 2.5.3-core9, no wholesale upstream replacement; original 2.5.3 client remains target. Consolidated final implementation continuation sent to Claude on Stockholm, receipt and processing verified. Scope includes targeted client integration, reproducible server/controller release preparation, source-aware integration contract and licensing evidence. Frozen Task89 and existing release/activation approvals, pins, isolation and live services preserved. No new numbered audit chain. Stockholm filesystem full, Claude reports ENOSPC transcript writes; assignment and both journals archived on Amsterdam. Completion not yet established.
+
+## 2026-12-04 — CHATGPT_STOCKHOLM_DISK_CLEANUP
+- Owner requested Stockholm disk cleanup. Removed unused regenerable npm, Go build and APT binary index caches (~940 MiB); root now has 429 MiB available (96% used), write test passed. Project trees, journals, lab images, evidence and browser environment preserved. Claude and Tailscale remained active. No code, gate or deployment changes. Amsterdam and Stockholm journals updated.
