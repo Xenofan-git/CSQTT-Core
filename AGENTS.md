@@ -964,3 +964,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_A7R2_REVIEW_FINAL_DECISION
 - A7-R2 primary corrections conditionally accepted: evidence 23/23, bundle 25/25, independent contract 74/74, live read-only CHECK_OK; accepted binaries unchanged. Independent scratch validator reproduced acceptance of unknown snapshot state and extra row (both rc=0). Strict exact schema/allowlist validation and fixed managed restore targets required before live update. No live restore, installation, external deployment or publication. Owner manual verification and explicit authorization mandatory. Amsterdam and Stockholm journals updated.
+
+## 2026-12-04 — CHATGPT_A7R3_STRICT_ROLLBACK_DISPATCH
+- Owner requested next task after A7-R2 conditional acceptance. Dispatched narrowly scoped strict rollback snapshot validation, fixed restore targets and rollback failure handling to Claude on Stockholm; receipt and processing verified. Focused offline regressions only, unchanged accepted payload. No live update, external deployment, gate changes, deletion of existing overlays or publication. Owner personal verification and explicit authorization mandatory before publication. Amsterdam and Stockholm journals updated. Completion not yet established.
