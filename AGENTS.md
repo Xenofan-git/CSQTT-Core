@@ -961,3 +961,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_A7_TARGETED_FIXES_DISPATCH
 - Owner requested next task. Dispatched targeted rollback/check corrections, component allowlist and trusted manifest verification, focused isolated regression tests, local bundle for owner's personal verification to Claude; receipt and processing verified. No live update, external deployment, gate changes or publication. Preserve accepted binaries/UI; actual Deploy/TURN and lab admission separately gated. Owner personal verification and explicit authorization mandatory before publication. Amsterdam and Stockholm journals updated. Completion not yet established.
+
+## 2026-12-04 — CHATGPT_A7R2_REVIEW_FINAL_DECISION
+- A7-R2 primary corrections conditionally accepted: evidence 23/23, bundle 25/25, independent contract 74/74, live read-only CHECK_OK; accepted binaries unchanged. Independent scratch validator reproduced acceptance of unknown snapshot state and extra row (both rc=0). Strict exact schema/allowlist validation and fixed managed restore targets required before live update. No live restore, installation, external deployment or publication. Owner manual verification and explicit authorization mandatory. Amsterdam and Stockholm journals updated.
