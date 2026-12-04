@@ -952,3 +952,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — OWNER_MANUAL_ACCEPTANCE_REQUIRED_BEFORE_RELEASE
 - Owner requires personal verification of practical operation and explicit permission before release publication. Automated/isolated acceptance and successful builds do not authorize release, public tag, artifact upload or activation of auto-release. Continue only previously authorized local/isolated A7 work; no live update without separate approval.
+
+## 2026-12-04 — CHATGPT_A7_MEMORY_STATUS_CHECK
+- Read-only check at owner request during active A7: T6 available RAM ~1218 MiB with A7 guest booted, swap 0, disk 14 GiB; unrelated VM retained. Guard threshold 600 MiB, A7 guest 768M/cap1000M. No recent OOM or STOP observed; all host service PIDs unchanged and active. Stockholm available RAM 1289 MiB/disk349 MiB. No changes or interruption; owner manual acceptance remains required before publication.
