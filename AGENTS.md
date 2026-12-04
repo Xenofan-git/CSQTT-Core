@@ -967,3 +967,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_A7R3_STRICT_ROLLBACK_DISPATCH
 - Owner requested next task after A7-R2 conditional acceptance. Dispatched narrowly scoped strict rollback snapshot validation, fixed restore targets and rollback failure handling to Claude on Stockholm; receipt and processing verified. Focused offline regressions only, unchanged accepted payload. No live update, external deployment, gate changes, deletion of existing overlays or publication. Owner personal verification and explicit authorization mandatory before publication. Amsterdam and Stockholm journals updated. Completion not yet established.
+
+## 2026-12-04 — CHATGPT_A7R3_LIMIT_INTERRUPTED_REVIEW
+- Claude weekly limit interrupted A7-R3 after code and fixture tests. Draft installer fb9320a5… saved on T6, independent isolated unprivileged fixture rerun 49 PASS/0 FAIL. No new final revision/bundle or acceptance yet; finish packaging, targeted final review and read-only preflight. Existing binaries, panel, frozen revisions and live service state unchanged. No deployment/publication. Owner manual verification and explicit authorization remain required. Amsterdam and Stockholm journals updated.
