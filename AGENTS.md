@@ -998,3 +998,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_CORE10_ARM64_BUILD_A_START
 - Owner requested continuation. Verified Core10 source/resource preflight, started actual guarded clean ARM64 candidate A on T6 (csqtt-core10-arm64-a.service, separate output/work, offline locked dependencies, MemoryMax1800M, 600MiB/6GiB reserve, exact service PID checks, private network, read-only source). Active build, no completed artifact yet. Other builds, pins and real coexistence trials remain pending. No live update, gate change or publication. Amsterdam/Stockholm journals updated; owner manual verification and explicit authorization mandatory.
+
+## 2026-12-04 — CHATGPT_CORE10_ARM64_BUILD_A_ACCEPTED
+- Verified successful first Core10 ARM64 build A, rc0, 11053560 bytes, SHA3e95b5c31aa5f27876407c67615b3864256d073a8c6bfe9cec9e5133f46d6424, static AArch64 ELF, exact candidate provenance/tree/version and unchanged source. Resource guard passed min RAM1869MiB, max41.615C; live services unchanged. Single-build acceptance only; build B and remaining architectures/controller/real coexistence trials pending. No deployment, gate change or publication. Amsterdam/Stockholm journals updated; owner manual verification and explicit authorization mandatory.
