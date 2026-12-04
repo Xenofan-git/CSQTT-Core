@@ -955,3 +955,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_A7_MEMORY_STATUS_CHECK
 - Read-only check at owner request during active A7: T6 available RAM ~1218 MiB with A7 guest booted, swap 0, disk 14 GiB; unrelated VM retained. Guard threshold 600 MiB, A7 guest 768M/cap1000M. No recent OOM or STOP observed; all host service PIDs unchanged and active. Stockholm available RAM 1289 MiB/disk349 MiB. No changes or interruption; owner manual acceptance remains required before publication.
+
+## 2026-12-04 — CHATGPT_A7_INDEPENDENT_REVIEW
+- ACCEPT evidenced isolated ARM64 installation/UI/client/Sing-box tests, not full deployment/release acceptance. Evidence 126/126, bundle 26 files verified, accepted payloads unchanged; independent contracts 74/74 on both new revisions. Author fresh3 42 PASS, upg1 20 PASS, deferred tests 15 PASS. Review found installer ordinary/automatic rollback does not restore server packages to old pins, and --check writes installer state; fix before live update. Actual multiarch Deploy and VK/TURN tunnel untested, lab admission inactive, licensing and publication prerequisites open. T6 services unchanged; old VM overlays retained. No live update or publication. Owner personal verification and explicit permission mandatory. Amsterdam and Stockholm journals updated.
