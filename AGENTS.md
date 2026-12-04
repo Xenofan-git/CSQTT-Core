@@ -940,3 +940,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_EXISTING_PANEL_CLARIFICATION
 - Owner clarified existing web panel already on T6. Confirmed csqtt-core active/running PID 75130, NRestarts=0, executable /usr/local/libexec/csqtt-core/bin/csqtt-core-headless SHA256 08361eb519031a1904c3ac5122d34372a50159504b669815b391cd17bd0dbd39, listens on TCP 1061 and loopback 1062. No new UI development required; final controller build means packaging existing accepted UI with verified new kernel pins, then controlled acceptance/update. No changes or task dispatched.
+
+## 2026-12-04 — CHATGPT_FINAL_INTEGRATION_A2_A4_A5_DISPATCH
+- Owner requested next task after A1/A3 acceptance and confirmed existing T6 web panel must be retained. Dispatched isolated candidate pin integration A2/A4 and reproducible ARM64 controller build A5 to Claude; receipt and processing verified. Existing UI unchanged, accepted kernels reused, local package only. No live update, candidate execution, A7 admission change, deployment or publication. Prior Tailscale incident requires service PID/health checks and strict resource limits. Amsterdam and Stockholm journals updated. Completion not yet established.
