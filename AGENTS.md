@@ -949,3 +949,6 @@ SSH/SFTP-проверки.
 
 ## 2026-12-04 — CHATGPT_FINAL_PRACTICAL_ACCEPTANCE_A7_DISPATCH
 - Owner requested next task after A2/A4/A5 acceptance. Dispatched consolidated practical acceptance A7, one-command fresh-host install packaging, and available licensing work to Claude on Stockholm; receipt and processing verified. Authorized only separate working revision and genuinely admitted isolated lab trials, no live or external deployment, publication, fabricated lab approval or production gate bypass. Preserve accepted cores/UI/artifacts, csqtt25 restriction and live services. T6 sequential guarded work with service PID/health checks and safe resource headroom. Report actual results or concrete lab/resource blockers; no additional broad audit. Amsterdam and Stockholm journals updated. Completion not yet established.
+
+## 2026-12-04 — OWNER_MANUAL_ACCEPTANCE_REQUIRED_BEFORE_RELEASE
+- Owner requires personal verification of practical operation and explicit permission before release publication. Automated/isolated acceptance and successful builds do not authorize release, public tag, artifact upload or activation of auto-release. Continue only previously authorized local/isolated A7 work; no live update without separate approval.
