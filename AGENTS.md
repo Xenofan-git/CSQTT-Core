@@ -14,3 +14,10 @@
 - Treat recovery, build verification, and functional acceptance as separate milestones. Do not refresh artifact pins until the exact output digests and binary architectures are verified. Test the final ARM64 artifact for absence of legacy listeners before any coexistence run.
 - For coexistence, record the stock processes, live connections, configuration/database digests, interfaces, routes, marks and firewall rules before and after each Core operation. If the current `csqtt25` safety gate refuses mutation, record that refusal. Do not remove the production protection to produce a passing test.
 - Evidence from direct installer runs or mocked browser responses cannot close the web-panel lifecycle requirement. Use a disposable guest and test-only credentials for the real browser and actual SSH/SFTP path; keep release and deployment disabled until the owner has reviewed the results.
+
+### ARM64 lab results and microSD pacing
+
+- The final Core10 ARM64 candidate coexisted with 2.5.0 and 2.5.3 in one KVM guest. CSQTTR 2.5.3 used its own TUN interface; Core used only its designated default UDP/TCP ports. The standalone installer lifecycle left both stock processes, their TUN addresses and stored files unchanged at every checkpoint. Do not equate this evidence with Deploy-tab acceptance or claim coverage of the reserved `csqtt25` management layout.
+- Reuse the verified three-architecture candidate packages; do not rebuild them just to repeat a completed step. Compile away from the microSD when possible, and never overlap a T6 compile with KVM. Keep guarded work in a dedicated cgroup with low CPU/I/O weight, nice and idle I/O priority.
+- For short I/O pressure events, pause only the isolated VM cgroup and resume with hysteresis. Keep disk, RAM, thermal and production-state hard stops, as well as a bounded freeze deadline. If a VM pause overlaps a time-sensitive test, quarantine that result and repeat only the affected test.
+- Save checksums and evidence before advancing. Browser lifecycle, GETCONF recovery, connection continuity and real VK authorization must be reported independently.
