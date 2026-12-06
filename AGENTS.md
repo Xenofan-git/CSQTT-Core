@@ -2,11 +2,11 @@
 
 ## Deploy Manager Core10 acceptance (2026-12-06)
 
-- Do not enable production approval, publish a release, or infer admission from a successful install. Keep `componentsCore.approved` and `labAdmissionReviewed` false pending independent review. Preserve the refusal to install, update, or reinstall Core next to `csqtt25`.
+- Do not enable production approval, publish a release, or infer admission from a successful install. Keep `componentsCore.approved` and the canonical `labAdmissionReviewed` false. The owner authorized a separate, bounded lab build only. Preserve the refusal to install, update, or reinstall Core next to `csqtt25`.
 - Test with the exact packaged installer and architecture-specific SHA-256 pins, using an isolated KVM guest and independently verified SSH key, machine ID, and network boundary. Re-prove the boundary before every mutation. Never use a real host or production credential as a fixture.
-- The initial ARM64 installer passed the standalone lifecycle on a disposable guest. Real SSH/SFTP and the browser UI with synthetic responses were tested separately; this is not yet a full operation initiated by the deployed web panel.
+- The initial ARM64 installer passed the standalone lifecycle on a disposable guest. Earlier isolated SSH/SFTP and simulated UI results are superseded by the real Chromium results below.
 - The previously pinned Core10 ELF takes stock CSQTTR's loopback TCP 46004. Keep diagnostic listeners out of the default profile; verify both IP families and demonstrate concurrent stock and Core service behavior with final binaries before admission.
-- Keep Manual and Auto VK modes; keep Auto API disabled without dropping the source. Never use a third-party VK ID or assume synthetic DTLS/SRTP traffic proves real VK calls. The upstream GETCONF recovery test still needs a fixture that distinguishes handshake traffic from the delayed reply.
+- Keep Manual and Auto VK modes; keep Auto API disabled without dropping the source. Never use a third-party VK ID or assume synthetic DTLS/SRTP traffic proves real VK calls. The upstream GETCONF recovery assertions passed against the installed ARM64 build with a fixture that withheld the protected reply, not the handshake.
 
 ### T6 recovery and acceptance sequence
 
@@ -27,3 +27,9 @@
 - Keep the stock `csqtt25` refusal: the real installer rejected an update on the reserved layout without changing the existing Core PID, binary or database. A separate deliberately failed activation restored the verified Core binary, service unit, config and database, and the HTTPS panel returned successfully.
 - The recovery launcher accepts only the pinned namespace/TAP profile and verifies the live QEMU process in that namespace, active host resource guard, package hashes, SSH fingerprint and machine identity. Treat a passing `--check-only` launcher run and the clean/ready/TUN guest proofs as evidence of containment, not as a working browser lifecycle.
 - Do not change the lab review flag without an explicit owner decision. Any approved browser cycle must use a separate isolated lab controller and leave the production approval flag false. Use the already accepted Rust ELFs, and run time-sensitive stages one at a time.
+
+### Real browser lifecycle checkpoint
+
+- Real Chromium on the isolated ARM64 stand confirmed install, Core9-to-Core10 update, reinstall and removal. The update preserved the environment and database byte-for-byte; removal left retained data in place. A subsequent reinstall after ordinary removal confirmed an existing owner subscription identifier was unchanged. Do not equate this evidence with approval for a working system.
+- The first removal/return cycle after a clean installation exposed a startup defect: the server writes a blank owner subscription identifier on first start, then generates it on the next start. The verifier correctly refused to confirm identical retained state. Initialize that identifier before the first database save, preserve every existing nonempty identifier, and keep the verifier strict. Recheck a fresh database through the actual browser and retain evidence of both outcomes.
+- T6 stood down after hashing the results; production state was unchanged. Reuse earlier acceptance evidence where applicable, but pin and exercise any newly built artifact before it is treated as accepted. ARM64 long soak, live AMD64/ARMv7 and real VK calls are not established by this checkpoint.
