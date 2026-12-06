@@ -21,3 +21,9 @@
 - Reuse the verified three-architecture candidate packages; do not rebuild them just to repeat a completed step. Compile away from the microSD when possible, and never overlap a T6 compile with KVM. Keep guarded work in a dedicated cgroup with low CPU/I/O weight, nice and idle I/O priority.
 - For short I/O pressure events, pause only the isolated VM cgroup and resume with hysteresis. Keep disk, RAM, thermal and production-state hard stops, as well as a bounded freeze deadline. If a VM pause overlaps a time-sensitive test, quarantine that result and repeat only the affected test.
 - Save checksums and evidence before advancing. Browser lifecycle, GETCONF recovery, connection continuity and real VK authorization must be reported independently.
+
+### Web gate and rollback checkpoint
+
+- Keep the stock `csqtt25` refusal: the real installer rejected an update on the reserved layout without changing the existing Core PID, binary or database. A separate deliberately failed activation restored the verified Core binary, service unit, config and database, and the HTTPS panel returned successfully.
+- The recovery launcher accepts only the pinned namespace/TAP profile and verifies the live QEMU process in that namespace, active host resource guard, package hashes, SSH fingerprint and machine identity. Treat a passing `--check-only` launcher run and the clean/ready/TUN guest proofs as evidence of containment, not as a working browser lifecycle.
+- Do not change the lab review flag without an explicit owner decision. Any approved browser cycle must use a separate isolated lab controller and leave the production approval flag false. Use the already accepted Rust ELFs, and run time-sensitive stages one at a time.
