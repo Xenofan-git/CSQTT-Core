@@ -7,3 +7,10 @@
 - The initial ARM64 installer passed the standalone lifecycle on a disposable guest. Real SSH/SFTP and the browser UI with synthetic responses were tested separately; this is not yet a full operation initiated by the deployed web panel.
 - The previously pinned Core10 ELF takes stock CSQTTR's loopback TCP 46004. Keep diagnostic listeners out of the default profile; verify both IP families and demonstrate concurrent stock and Core service behavior with final binaries before admission.
 - Keep Manual and Auto VK modes; keep Auto API disabled without dropping the source. Never use a third-party VK ID or assume synthetic DTLS/SRTP traffic proves real VK calls. The upstream GETCONF recovery test still needs a fixture that distinguishes handshake traffic from the delayed reply.
+
+### T6 recovery and acceptance sequence
+
+- Keep compilation and KVM acceptance mutually exclusive. Build one architecture at a time with bounded CPU and memory and disk-backed scratch space; stop on resource pressure or a change in production service health. Keep the interrupted build log distinct from the resumed build log.
+- Treat recovery, build verification, and functional acceptance as separate milestones. Do not refresh artifact pins until the exact output digests and binary architectures are verified. Test the final ARM64 artifact for absence of legacy listeners before any coexistence run.
+- For coexistence, record the stock processes, live connections, configuration/database digests, interfaces, routes, marks and firewall rules before and after each Core operation. If the current `csqtt25` safety gate refuses mutation, record that refusal. Do not remove the production protection to produce a passing test.
+- Evidence from direct installer runs or mocked browser responses cannot close the web-panel lifecycle requirement. Use a disposable guest and test-only credentials for the real browser and actual SSH/SFTP path; keep release and deployment disabled until the owner has reviewed the results.
