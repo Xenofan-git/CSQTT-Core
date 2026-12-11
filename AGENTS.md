@@ -139,3 +139,6 @@
 
 ## 2026-12-11 — CHATGPT_VK_CREATOR_APP_ID_CLARIFICATION
 - Owner asked if VK Creator needs an app identifier. Reviewed previously fetched vk_call_api.go: app ID is hardcoded and used in token requests; distinct from user access token, browser session cookies and CSQTT server credentials. No separate app secret observed in reviewed module; provider authorization for external use and actual runtime acceptance not established. No changes to code/services.
+
+## 2026-12-11 — CHATGPT_VK_CALL_API_PORT_FEASIBILITY
+- Owner asked whether entire wdtt-panel/panel/vk_call_api.go can be ported. Technical Go compatibility: 262-line module uses stdlib but depends on package-local cookie store/types and caller lifecycle. R7 has vkcallgate.go and vkmanual.go; reuse supported provider API and existing fail-closed gate, adapt error/HTTP status handling, context/timeouts, secret-safe logs, distinguish unknown vs ended call, preserve call owner on cleanup. Do not copy unverified third-party app identity or session credential replay as supported authorization. WDTT LICENSE verified GPL-3.0-or-later; R7 archive listing has no standalone license file, combined distribution compatibility with existing upstream components not established. No code copied, services unchanged; feasibility answer only.
