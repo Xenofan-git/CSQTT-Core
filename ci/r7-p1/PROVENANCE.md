@@ -1,9 +1,11 @@
-# R7-P2 build-only source snapshot
+# R7-P3 build-only source snapshot
 
-Controller and two synthetic test fixtures extracted unchanged from owner project R7-P2 source archive (SHA256 9be744803000e1d5ef02696b55b29a222bd1e2fb0524fa8d30d2f5249bd78fde). Concatenate the numbered binary parts in lexical order; SHA256 75f8785a96fdfec2fe890db6ddce59cd4ad7601c9ceb9a137a606443fdb85933. No server binary, device configuration, credentials or user browser profiles included. No release or installation authorization.
+Controller and two synthetic test fixtures extracted unchanged from owner project R7-P3 source archive (SHA256 4fab0d6bdeff7dc182a0747dc524bb51bc2aafd3623112cc8f14535bc6aebe55). Concatenate the numbered binary parts in lexical order; SHA256 1979f1f9b062b519c13bce59cde4fa5a04dedbb1dd602df1376bcf1b3c9de9cd. No server binary, device configuration, credentials or user browser profiles included. No release or installation authorization.
 
 Upstream provenance: LaLune (Endlad2/LaLune, earlier integration pin e4a6d08b63aef6025bf8ad8f77da660ea552e04b; the LICENSE at that exact historical pin is PolyForm Noncommercial 1.0.0, unlike later LaLune 1.1.6 Apache-2.0; no relicensing inferred for historical code), CSQTT/CSQTTR (amurcanov, Afteroid/csqttr pin 84a2ce84dd4ac0716ceabd1b9a9ae455e6e86806, PolyForm Noncommercial 1.0.0), SmartTunnel.lua copyright 2026 luminescq and explicit PolyForm-Noncommercial-1.0.0 SPDX notice, preserved per-file notices including noVNC and websockify copyright files. Required Notice: Copyright 2026 amurcanov. Commercial use of CSQTT requires a separate written license from the licensor. Redistributions and derivative works must retain attribution to the original CSQTT project and these notices. See https://polyformproject.org/licenses/noncommercial/1.0.0 and upstream license files here. This snapshot does not relicense upstream code. Full release licensing inventory remains a separate acceptance requirement.
 
 Build ARM64 controller only; preserve existing Rust/server/sing-box components. Tests using real VK or a production device are not enabled.
 
 R7-P2 changes only Deploy post-receipt error classification and two regression test files: preserve original host-key refusal and ErrUnknownOutcome within VerificationError; no key acceptance, install replay or weakened verification. Source P1 remains preserved in its original commit.
+
+R7-P3: KVM 2-vCPU Debian 13 exposes fixed CPUAffinity=7 failure (systemd 215/CPUAFFINITY). Prefer CPU 7 only if present in sched_getaffinity; otherwise retain existing CPU quota, memory limits and nice. No change to network/authorization. Includes restricted CPU-set regression test. Source P2 remains in previous commit.
