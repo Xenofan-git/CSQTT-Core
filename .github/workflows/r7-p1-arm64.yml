@@ -2,7 +2,7 @@ name: CSQTT Core R7-P1 ARM64 candidate
 on:
   push:
     branches: [ci/r7-p1-20261214]
-    paths: ['ci/r7-p1/source.tar.gz.part-*']
+    paths: ['ci/r7-p1/source.tar.gz.part-*', 'ci/r7-p1/PROVENANCE.md']
   workflow_dispatch:
 permissions:
   contents: read
