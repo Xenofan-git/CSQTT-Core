@@ -1,4 +1,4 @@
-name: CSQTT Core R7-P1 ARM64 candidate
+name: CSQTT Core R7-P2 ARM64 candidate
 on:
   push:
     branches: [ci/r7-p1-20261214]
@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           mkdir -p candidate dist
           cat ci/r7-p1/source.tar.gz.part-* > candidate/source.tar.gz
-          echo '3d7eb36b1207d102d6b97a3731b1d800efd8e47176fe7c71098a5e41666971d6  candidate/source.tar.gz' | sha256sum -c -
+          echo '75f8785a96fdfec2fe890db6ddce59cd4ad7601c9ceb9a137a606443fdb85933  candidate/source.tar.gz' | sha256sum -c -
           tar -xzf candidate/source.tar.gz -C candidate
           uname -m
           test "$(uname -m)" = aarch64
@@ -46,7 +46,7 @@ jobs:
         if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: csqtt-core-r7-p1-linux-arm64
+          name: csqtt-core-r7-p2-linux-arm64
           path: |
             dist/csqtt-core-headless-linux-arm64
             dist/SHA256SUMS
@@ -59,6 +59,11 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -timeout=5m -v -run '^TestVKBrowser' . 2>&1 | tee ../../dist/vk-browser-tests.log
+      - name: Repeat Deploy SSH identity regression
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          go test -count=5 -timeout=5m -v -run '^Test253HostKeyChangeAfterStartIsNotAPrompt$|^TestDeployPostCheck' ./Libs/deploymanager 2>&1 | tee ../../dist/deploy-ssh-tests.log
       - name: Run controller regression tests
         working-directory: candidate/controller
         run: |
@@ -68,7 +73,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r7-p1-test-logs
+          name: r7-p2-test-logs
           path: dist/*tests.log
           if-no-files-found: ignore
           retention-days: 7
