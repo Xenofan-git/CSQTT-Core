@@ -15,6 +15,8 @@ jobs:
       GOTOOLCHAIN: auto
     steps:
       - uses: actions/checkout@v5
+      - name: Restore pinned P3 Git commit locally
+        run: git fetch --no-tags --depth=1 origin a6f08ee5f02bff31551cdd71276a403de4f270d7
       - name: Verify and extract exact controller candidate
         run: |
           set -euo pipefail
@@ -47,6 +49,10 @@ jobs:
           cd ../../dist
           sha256sum csqtt-core-headless-linux-arm64 > SHA256SUMS
           sha256sum -c SHA256SUMS
+      - name: Reproduce exact P3 controller retained by the installer
+        run: |
+          set -o pipefail
+          bash ci/r7-p4/packaging/rebuild-p3-controller.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/dist/verified-p3-linux-arm64" 2>&1 | tee dist/reproduce-controller-tests.log
       - name: Upload candidate binary (not a release)
         if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
