@@ -1,0 +1,74 @@
+name: CSQTT Core R7-P1 ARM64 candidate
+on:
+  push:
+    branches: [ci/r7-p1-20261214]
+    paths: ['ci/r7-p1/source.tar.gz.part-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify and extract exact controller candidate
+        run: |
+          set -euo pipefail
+          mkdir -p candidate dist
+          cat ci/r7-p1/source.tar.gz.part-* > candidate/source.tar.gz
+          echo '3d7eb36b1207d102d6b97a3731b1d800efd8e47176fe7c71098a5e41666971d6  candidate/source.tar.gz' | sha256sum -c -
+          tar -xzf candidate/source.tar.gz -C candidate
+          uname -m
+          test "$(uname -m)" = aarch64
+          python3 -m py_compile candidate/controller/vk-browser-runtime.py
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: candidate/controller/go.sum
+      - name: Build ARM64 headless controller
+        id: build
+        working-directory: candidate/controller
+        run: |
+          set -euo pipefail
+          go version
+          go mod download
+          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.buildCommit=$GITHUB_SHA -X main.buildRunID=$GITHUB_RUN_ID -X main.buildRunNumber=$GITHUB_RUN_NUMBER -X main.buildDate=$(date -u +%FT%TZ) -X main.buildBranch=$GITHUB_REF_NAME" -o ../../dist/csqtt-core-headless-linux-arm64 .
+          file ../../dist/csqtt-core-headless-linux-arm64
+          readelf -h ../../dist/csqtt-core-headless-linux-arm64
+          cd ../../dist
+          sha256sum csqtt-core-headless-linux-arm64 > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Upload candidate binary (not a release)
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: csqtt-core-r7-p1-linux-arm64
+          path: |
+            dist/csqtt-core-headless-linux-arm64
+            dist/SHA256SUMS
+            ci/r7-p1/LICENSE*
+            ci/r7-p1/PROVENANCE.md
+          if-no-files-found: error
+          retention-days: 7
+      - name: Run VK browser targeted Go tests
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=5m -v -run '^TestVKBrowser' . 2>&1 | tee ../../dist/vk-browser-tests.log
+      - name: Run controller regression tests
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=12m ./... 2>&1 | tee ../../dist/controller-tests.log
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r7-p1-test-logs
+          path: dist/*tests.log
+          if-no-files-found: ignore
+          retention-days: 7
