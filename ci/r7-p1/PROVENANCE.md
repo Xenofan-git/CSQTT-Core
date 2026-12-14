@@ -1,0 +1,7 @@
+# R7-P1 build-only source snapshot
+
+Controller and two synthetic test fixtures extracted unchanged from owner project R7-P1 source archive (SHA256 e953afbdd2bcc48ca4204d9e33af56e400286d4acec0e1b14a45c0fa7a72855d). Concatenate the numbered binary parts in lexical order; SHA256 3d7eb36b1207d102d6b97a3731b1d800efd8e47176fe7c71098a5e41666971d6. No server binary, device configuration, credentials or user browser profiles included. No release or installation authorization.
+
+Upstream provenance: LaLune (Endlad2/LaLune, Apache-2.0; earlier integration pin e4a6d08b63aef6025bf8ad8f77da660ea552e04b), CSQTT/CSQTTR (amurcanov, Afteroid/csqttr pin 84a2ce84dd4ac0716ceabd1b9a9ae455e6e86806, PolyForm Noncommercial 1.0.0), SmartTunnel.lua copyright 2026 luminescq and explicit PolyForm-Noncommercial-1.0.0 SPDX notice, preserved per-file notices including noVNC and websockify copyright files. Required Notice: Copyright 2026 amurcanov. Commercial use of CSQTT requires a separate written license from the licensor. Redistributions and derivative works must retain attribution to the original CSQTT project and these notices. See https://polyformproject.org/licenses/noncommercial/1.0.0 and upstream license files here. This snapshot does not relicense upstream code. Full release licensing inventory remains a separate acceptance requirement.
+
+Build ARM64 controller only; preserve existing Rust/server/sing-box components. Tests using real VK or a production device are not enabled.
