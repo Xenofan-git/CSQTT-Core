@@ -275,4 +275,18 @@ def runner(s):
     return s
 edit("app_linux.go",runner)
 edit("headless_main.go",lambda s:rep(s,'\tregisterVKBrowser(mux, app)\n','\tregisterVKBrowser(mux, app)\n\tregisterCoreHealth(mux, app, singBox)\n'))
+# Retain the protected-copy UI contract, while explicitly checking both new actions.
+def final_ui(s):
+    s=rep(s,'id="vkGetToken">Получить токен','id="vkGetToken" aria-controls="vkBrowserOverlay" aria-expanded="false">Получить токен')
+    s=rep(s,'id="manualVkGetToken">Получить токен','id="manualVkGetToken" aria-controls="vkBrowserOverlay" aria-expanded="false">Получить токен')
+    s=rep(s,"$('manualVkLogin').setAttribute('aria-expanded','false');", "$('manualVkLogin').setAttribute('aria-expanded','false');$('vkGetToken').setAttribute('aria-expanded','false');$('manualVkGetToken').setAttribute('aria-expanded','false');")
+    s=rep(s,"$(vkLoginSource==='manual'?'manualVkLogin':'vkLogin').setAttribute('aria-expanded','true');", "$(vkLoginAction==='token'?(vkLoginSource==='manual'?'manualVkGetToken':'vkGetToken'):(vkLoginSource==='manual'?'manualVkLogin':'vkLogin')).setAttribute('aria-expanded','true');$('vkRemoteTitle').textContent=vkLoginAction==='token'?'Получение токена VK':'Авторизация VK';")
+    s=rep(s,'Токен ещё не сохранён. Покажите его, скопируйте, закройте окно и вставьте в поле выбранного режима.', 'Автоматического сохранения нет. Покажите токен, скопируйте, закройте окно и вставьте в поле выбранного режима.')
+    return s
+edit("frontend/index.html",final_ui)
+def ui_contract(s):
+    s=rep(s,'"beginVkBrowserLogin(\'manual\')", "beginVkBrowserLogin(\'autoVk\')"', '"beginVkBrowserLogin(\'manual\',\'login\')", "beginVkBrowserLogin(\'autoVk\')", "beginVkBrowserLogin(\'manual\',\'token\')", "beginVkBrowserLogin(\'autoVk\',\'token\')", `id="vkGetToken"`, `id="manualVkGetToken"`, "&action="')
+    s=rep(s,'if strings.Contains(html, "$(\'manualTokenInput\').value=result.value") {','if strings.Contains(html, "$(\'manualTokenInput\').value=result.value") || strings.Contains(html, "$(\'vkTokenInput\').value=result.value") {')
+    return s
+edit("vk_manual_api_linux_test.go",ui_contract)
 print("R7-P5 overlay applied")
