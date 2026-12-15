@@ -1,0 +1,7 @@
+# R7-P5 controller candidate
+
+Base: R7-P4 commit 975ff510019165a1a195df692f409d162f81ff07; immutable P3 controller snapshot SHA256 1979f1f9b062b519c13bce59cde4fa5a04dedbb1dd602df1376bcf1b3c9de9cd. Apply the checked-in overlay to the extracted snapshot. P4 installer and source licenses remain unchanged; installer pins still point to P3 and must be regenerated/accepted before deploying P5. No server, original Rust binary, sing-box, credential data or profile changes.
+
+Separate explicit VK login and token actions use the existing protected WebKitGTK profiles, registered OAuth configuration, owner-bound PKCE, verified scope and Calls approval gate. Login cannot exchange a token. Token action opens the OAuth page and exposes a one-use owner-bound result only after successful authorized response; old token is not automatically overwritten. No provider cookie extraction or impersonation. No actual VK account or API calls in CI.
+
+Read-only health monitor enables existing CSQTTR structured events, rejects raw event payloads from UI logs, isolates telemetry by running client PID/generation, distinguishes stale/absent telemetry. Explicit user-triggered bounded HTTPS check through the dedicated CSQTT loopback SOCKS5, no proxy fallback, fixed endpoint and no redirects; no automatic reconnect or account actions. Local synthetic tests use a SOCKS server and TLS fixture. R7-P6/P7/P8 reliability and load-management work remains separate. No live panel update or public release.
