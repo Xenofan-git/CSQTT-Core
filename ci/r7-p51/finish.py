@@ -23,7 +23,7 @@ edit("csqtt_core_socks5_linux.go",
  'if s.dialUDPOverride == nil { if err := s.egressReady(); err != nil { return } }\n\t\t\tresolver, _ := s.tunnelResolver() // nil => hostnames refused\n\t\t\tdst, resolveErr')
 edit("csqtt_socks_policy_linux.go",
  'socksPolicyPreflight = `test -z "$(ip -o rule show pref 22015 2>/dev/null)" && test -z "$(ip -o rule show pref 22016 2>/dev/null)" && test -z "$(ip -6 -o rule show pref 22015 2>/dev/null)"`',
- 'socksPolicyPreflight = `r=$(ip -o rule show pref 22015) && test -z "$r" && r=$(ip -o rule show pref 22016) && test -z "$r" && r=$(ip -6 -o rule show pref 22015) && test -z "$r"`')
+ 'socksPolicyPreflight = `sh -c \'r=$(ip -o rule show pref 22015) && test -z "$r" && r=$(ip -o rule show pref 22016) && test -z "$r" && r=$(ip -6 -o rule show pref 22015) && test -z "$r"\'`')
 edit("frontend/index.html","const ready=!!v.socksListening&&v.pid>0;","const ready=!!v.socksListening&&v.pid>0;const routeReady=v.route==='policy_installed';")
 edit("frontend/index.html","ready&&v.statsFresh&&v.active>0?'ok'","ready&&routeReady&&v.statsFresh&&v.active>0?'ok'")
 edit("frontend/index.html","set('healthSocks',h?(v.socksListening?'Слушает':'Не слушает'):'—');","set('healthSocks',h?(v.socksListening?(routeReady?'Слушает · политика установлена':'Слушает · маршрут не подтверждён'):'Не слушает'):'—');")

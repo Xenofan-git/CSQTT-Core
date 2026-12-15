@@ -6,6 +6,8 @@ import (
  "context"
  "errors"
  "net"
+ "os"
+ "os/exec"
  "strings"
  "testing"
  "time"
@@ -80,4 +82,36 @@ func TestR7P51PolicyPartialFailureRollsBack(t *testing.T){
  log:=readTunCommandLog(t,logPath)
  if app.tun.socksPolicyActive.Load()||app.tun.socksGuard4Created||app.tun.socksGuard6Created||app.tun.socksRuleCreated{t.Fatal("ownership left after rollback")}
  if !strings.Contains(log,"SUDO "+socksRuleGuard4Del)||!strings.Contains(log,"SUDO "+socksRuleGuard6Del){t.Fatalf("missing guard rollback: %s",log)}
+}
+
+func TestR7P51KernelPolicyIsolated(t *testing.T) {
+ if os.Getenv("CSQTT_R7P51_ISOLATED_NETNS")!="1" {t.Skip("requires disposable network namespace")}
+ self,e:=os.Readlink("/proc/self/ns/net");if e!=nil{t.Fatal(e)}
+ init,e:=os.Readlink("/proc/1/ns/net");if e!=nil{t.Fatal(e)}
+ ifaces,e:=net.Interfaces();if e!=nil{t.Fatal(e)}
+ if self==init||len(ifaces)!=1||ifaces[0].Name!="lo"{t.Fatal("refusing non-isolated namespace")}
+ ip:=func(args ...string)string{t.Helper();out,err:=exec.Command("ip",args...).CombinedOutput();if err!=nil{t.Fatalf("ip %v: %v: %s",args,err,out)};return string(out)}
+ ip("link","add","csqtt0","type","dummy")
+ ip("link","add","decoy0","type","dummy")
+ ip("link","set","csqtt0","up")
+ ip("link","set","decoy0","up")
+ ip("addr","add","198.18.1.1/24","dev","csqtt0")
+ ip("addr","add","198.19.1.1/24","dev","decoy0")
+ ip("route","add","default","dev","decoy0")
+ ip("-6","addr","add","2001:db8:1::1/64","dev","decoy0")
+ ip("-6","route","add","default","dev","decoy0")
+ ip("route","add","default","dev","csqtt0","table","202")
+ for _,rule:=range []string{socksRuleGuard4Add,socksRuleGuard6Add,socksRuleLookupAdd}{
+  ip(strings.Fields(rule)[1:]...)
+ }
+ if err:=verifySocksKernelPolicy(context.Background(),nil);err!=nil{
+  t.Log(ip("-4","-o","rule","show"));t.Log(ip("-6","-o","rule","show"));t.Fatal(err)
+ }
+ if out:=ip("route","get","203.0.113.1","mark","0x4d53");!strings.Contains(out,"dev csqtt0"){t.Fatalf("wrong marked route %s",out)}
+ if out:=ip("route","get","203.0.113.1");!strings.Contains(out,"dev decoy0"){t.Fatalf("unmarked traffic affected %s",out)}
+ if out,err:=exec.Command("ip","-6","route","get","2001:db8:2::1","mark","0x4d53").CombinedOutput();err==nil{t.Fatalf("IPv6 fallback: %s",out)}
+ ip("route","del","default","dev","csqtt0","table","202")
+ if out,err:=exec.Command("ip","route","get","203.0.113.1","mark","0x4d53").CombinedOutput();err==nil{t.Fatalf("IPv4 fallback: %s",out)}
+ if err:=verifySocksKernelPolicy(context.Background(),nil);err==nil{t.Fatal("missing route considered confirmed")}
+ if out:=ip("route","get","203.0.113.1");!strings.Contains(out,"dev decoy0"){t.Fatalf("unmarked traffic affected after route loss: %s",out)}
 }

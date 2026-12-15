@@ -65,6 +65,44 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -timeout=5m -v -run '^TestVKBrowser|^TestCoreHealth|^TestR7P51' . 2>&1 | tee ../../dist/vk-browser-tests.log
+      - name: Verify real kernel policy in isolated network namespace
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          go test -c -o ../../dist/r7-p51-netns.test .
+          sudo unshare --net -- env CSQTT_R7P51_ISOLATED_NETNS=1 ../../dist/r7-p51-netns.test -test.v -test.run '^TestR7P51KernelPolicyIsolated
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          go test -count=5 -timeout=5m -v -run '^Test253HostKeyChangeAfterStartIsNotAPrompt$|^TestDeployPostCheck' ./Libs/deploymanager 2>&1 | tee ../../dist/deploy-ssh-tests.log
+      - name: Run controller regression tests
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=12m ./... 2>&1 | tee ../../dist/controller-tests.log
+      - name: Upload tested candidate controller (not a release)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: csqtt-core-r7-p51-linux-arm64
+          path: |
+            dist/csqtt-core-headless-linux-arm64
+            dist/SHA256SUMS
+            ci/r7-p1/LICENSE*
+            ci/r7-p1/PROVENANCE.md
+            ci/r7-p5/PROVENANCE.md
+            ci/r7-p51/PROVENANCE.md
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r7-p51-test-logs
+          path: dist/*tests.log
+          if-no-files-found: ignore
+          retention-days: 7
+ -test.timeout=1m 2>&1 | tee ../../dist/netns-tests.log
       - name: Repeat Deploy SSH identity regression
         working-directory: candidate/controller
         run: |
