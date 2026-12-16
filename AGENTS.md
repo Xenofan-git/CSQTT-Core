@@ -262,3 +262,7 @@
 
 ## 2026-12-16 — CHATGPT_T6_DC_APPROVAL_VERIFIED
 - Approved read-only P4/KVM preflight executed through Desktop Commander 0.3.6, call a97ecfb7-3076-4c2a-8c63-5a5dd991b885, process744265. One-time command approval now works. OS sudo -n returned `sudo: a password is required`; protected inspection did not execute. No privilege settings changed, no files/services modified. Actual full bundle and KVM acceptance remain pending authenticated root access and resource preflight. DC support outcome recorded as resolved for command approval only.
+
+## 2026-12-16 — CHATGPT_R7_P51_T6_OWNER_PREFLIGHT
+- Owner executed read-only sudo verification and supplied output: all 11 outer P4 files OK; BUNDLE-SHA256SUMS digest 33e3c018e5b14184b6ed93e411c9d00d2a3f3788a3a621419c8da9e679e94ea7 matches accepted record. /dev/kvm present root:kvm mode660. This evidence is owner-provided, not independent privileged remote read.
+- DC read-only confirms 4,727,676,928 bytes available on root overlay, MemAvailable 2,720,864 KiB; below established lab admission 5,767,168 KiB disk and 2,800,000 KiB RAM. No other mounted persistent disk. User-visible cache tiny, old DC 0.3.4 retained for rollback, temporary npm cache on tmpfs not disk; active npm/apt/dpkg absent. Protected /srv inventory requires owner sudo. No deletion, VM start, or production update. All four production services remain unchanged. Next identify expendable disk files via read-only owner inventory, preserve accepted bundles and backups.
