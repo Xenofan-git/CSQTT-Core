@@ -98,7 +98,18 @@ func TestR7P51DataPlaneIsolated(t *testing.T) {
  connect(hostname,false)
  if hits("DECOY")!=decoyAfterControl{t.Fatal("request escaped down interface")}
  ip("link","set","csqtt0","up")
+ // A Linux link down/up cycle may delete its policy-table route.
+ // The controller must not report it ready until the route is restored.
+ if err:=verifySocksKernelPolicy(context.Background(),nil);err!=nil{
+  connect("203.0.113.80",false)
+  connect(hostname,false)
+  t.Log("Interface up without restored route correctly refused")
+ }
+ ip("route","replace","default","dev","csqtt0","table","202")
+ if err:=verifySocksKernelPolicy(context.Background(),nil);err!=nil{t.Fatal(err)}
  echo(connect("203.0.113.80",true),"TUN:hello")
+ echo(connect(hostname,true),"TUN:hello")
+ if hits("DECOY")!=decoyAfterControl{t.Fatal("request escaped during recovery")}
  t.Log("Incomplete policy, interface down and recovery PASS")
  _=fmt.Sprint(udpTarget)
 }
