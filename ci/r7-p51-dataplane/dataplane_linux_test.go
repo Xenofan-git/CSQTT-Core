@@ -67,6 +67,11 @@ func TestR7P51DataPlaneIsolated(t *testing.T) {
  s.SetTunnelDNS([]net.IP{net.ParseIP("203.0.113.53")})
  connect("2001:db8::80",false)
  ip("route","del","default","dev","csqtt0","table","202")
+ if err:=verifySocksKernelPolicy(context.Background(),nil);err==nil{t.Fatal("missing route considered confirmed")}
+ for _,args:=range [][]string{{"route","get","203.0.113.80","mark","0x4d53"},{"route","get","203.0.113.80","mark","0x4d53","oif","csqtt0"}}{
+  out,e:=exec.Command("ip",args...).CombinedOutput();t.Logf("route-loss diagnostic %v: %v %s",args,e,out)
+ }
+ tunBeforeLoss:=hits("TUN")
  connect("203.0.113.80",false)
  connect(hostname,false)
  relay.SetDeadline(time.Now().Add(2*time.Second))
@@ -74,11 +79,26 @@ func TestR7P51DataPlaneIsolated(t *testing.T) {
  if _,err=relay.Write(literal);err!=nil{t.Fatal(err)}
  if n,err=relay.Read(got);err==nil{t.Fatalf("UDP leaked after route loss: %q",got[:n])}
  if hits("DECOY")!=decoyBefore{t.Fatalf("traffic escaped after route loss: %q",hits("DECOY"))}
+ if hits("TUN")!=tunBeforeLoss{t.Fatalf("new requests reached fixture despite absent policy: %q",hits("TUN"))}
  t.Log("Route-loss TCP/UDP/DNS fail-closed and IPv6 refusal PASS")
  // The unmarked control route is still usable: not a global network block.
  direct,err=net.DialTimeout("tcp4",tcpTarget,3*time.Second);if err!=nil{t.Fatal(err)};echo(direct,"DECOY:hello")
  ip("route","add","default","dev","csqtt0","table","202")
  echo(connect("203.0.113.80",true),"TUN:hello")
  t.Log("Route restoration and unmarked coexistence PASS")
+ decoyAfterControl:=hits("DECOY")
+ tunBeforeFault:=hits("TUN")
+ ip(strings.Fields(socksRuleGuard4Del)[1:]...)
+ connect("203.0.113.80",false)
+ connect(hostname,false)
+ if hits("TUN")!=tunBeforeFault||hits("DECOY")!=decoyAfterControl{t.Fatal("request sent with incomplete guard")}
+ ip(strings.Fields(socksRuleGuard4Add)[1:]...)
+ ip("link","set","csqtt0","down")
+ connect("203.0.113.80",false)
+ connect(hostname,false)
+ if hits("DECOY")!=decoyAfterControl{t.Fatal("request escaped down interface")}
+ ip("link","set","csqtt0","up")
+ echo(connect("203.0.113.80",true),"TUN:hello")
+ t.Log("Incomplete policy, interface down and recovery PASS")
  _=fmt.Sprint(udpTarget)
 }

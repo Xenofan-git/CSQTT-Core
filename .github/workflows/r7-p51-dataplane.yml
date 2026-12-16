@@ -29,6 +29,7 @@ jobs:
           echo '6440dcf2d8ada39e3d8d86156a391a8ae4f33a3bcf49b8a26c5e5064c8f833f3  ci/r7-p51/claude-overlay.tar.gz' | sha256sum -c -
           tar -xzf ci/r7-p51/claude-overlay.tar.gz -C candidate/controller
           python3 ci/r7-p51/finish.py candidate/controller
+          python3 ci/r7-p51-dataplane/route_loss_fix.py candidate/controller
           cp ci/r7-p51/r7p51_linux_test.go candidate/controller/
           python3 -m py_compile candidate/controller/vk-browser-runtime.py
           python3 - <<'PY'
