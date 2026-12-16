@@ -1,0 +1,64 @@
+name: R7-P5.1 isolated single-core load test
+on:
+  push:
+    branches: [ci/r7-p51-load-20261216]
+    paths: ['ci/r7-p51-load/**', '.github/workflows/r7-p51-load.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify and extract exact controller candidate
+        run: |
+          set -euo pipefail
+          mkdir -p candidate dist
+          cat ci/r7-p1/source.tar.gz.part-* > candidate/source.tar.gz
+          echo '1979f1f9b062b519c13bce59cde4fa5a04dedbb1dd602df1376bcf1b3c9de9cd  candidate/source.tar.gz' | sha256sum -c -
+          tar -xzf candidate/source.tar.gz -C candidate
+          uname -m
+          test "$(uname -m)" = aarch64
+          python3 ci/r7-p5/apply.py candidate/controller
+          cp ci/r7-p5/csqtt_health_linux*.go candidate/controller/
+          echo '6440dcf2d8ada39e3d8d86156a391a8ae4f33a3bcf49b8a26c5e5064c8f833f3  ci/r7-p51/claude-overlay.tar.gz' | sha256sum -c -
+          tar -xzf ci/r7-p51/claude-overlay.tar.gz -C candidate/controller
+          python3 ci/r7-p51/finish.py candidate/controller
+          python3 ci/r7-p51-dataplane/route_loss_fix.py candidate/controller
+          cp ci/r7-p51/r7p51_linux_test.go candidate/controller/
+          python3 -m py_compile candidate/controller/vk-browser-runtime.py
+          python3 - <<'PY'
+          import pathlib,re
+          s=pathlib.Path('candidate/controller/frontend/index.html').read_text()
+          pathlib.Path('dist/inline.js').write_text('\n'.join(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',s,re.S)))
+          PY
+          node --check dist/inline.js
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: candidate/controller/go.sum
+      - name: Compile exact accepted source with isolated fixture test
+        working-directory: candidate/controller
+        run: |
+          set -euo pipefail
+          cp ../../ci/r7-p51-load/dataplane_linux_test.go .
+          go test -c -o ../../dist/r7-p51-dataplane.test .
+      - name: Execute actual SOCKS5 packets in private network namespaces
+        run: |
+          set -o pipefail
+          bash -n ci/r7-p51-load/run.sh
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          printf 'Pinned synthetic load CPU: %s\n' "$cpu"
+          sudo taskset -c "$cpu" unshare --net -- bash ci/r7-p51-load/run.sh ci/r7-p51-dataplane/fixture.py dist/r7-p51-dataplane.test 2>&1 | tee dist/dataplane.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r7-p51-single-core-load-evidence
+          path: dist/dataplane.log
+          if-no-files-found: ignore
+          retention-days: 7
