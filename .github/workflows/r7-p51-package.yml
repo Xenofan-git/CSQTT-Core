@@ -1,0 +1,45 @@
+name: R7-P5.1 verified update package inputs
+on:
+  push:
+    branches: [ci/r7-p51-package-20261216]
+    paths: ['ci/r7-p51-package/**', '.github/workflows/r7-p51-package.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Fetch exact successful CI artifact and verify original ZIP digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/Xenofan-git/CSQTT-Core/actions/artifacts/16915985302/zip -o candidate.zip
+          echo '1c6174ac7b7d1fe7dbf4607f1ed1182e6f51e0c404b1e7f5e8f1d6f47b08a8c7  candidate.zip' | sha256sum -c -
+          test "$(git rev-parse HEAD:ci/r7-p4/packaging/install-csqtt-core.sh)" = e9e4f9a1bb9c8b476a2e1d3a33bcb11f9a520d01
+          sha256sum ci/r7-p4/packaging/install-csqtt-core.sh
+      - name: Prepare and verify controller plus derived installer
+        run: |
+          set -euo pipefail
+          python3 ci/r7-p51-package/prepare_update.py prepare candidate.zip ci/r7-p4/packaging/install-csqtt-core.sh delta | tee packaging.log
+          digest=$(sha256sum delta/SHA256SUMS | cut -d' ' -f1)
+          python3 ci/r7-p51-package/prepare_update.py verify delta "$digest"
+          bash -n delta/install-csqtt-core.sh
+          file delta/bin/csqtt-core-go-supervisor-arm64
+          readelf -h delta/bin/csqtt-core-go-supervisor-arm64
+          python3 ci/r7-p51-package/test_packaging.py delta
+      - name: Upload verified update inputs (not an accepted full bundle)
+        uses: actions/upload-artifact@v4
+        with:
+          name: r7-p51-verified-update-inputs
+          path: |
+            delta/
+            packaging.log
+          if-no-files-found: error
+          retention-days: 7
