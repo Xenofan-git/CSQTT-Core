@@ -1,0 +1,47 @@
+name: R7-P5.1 offline assembly algorithm acceptance
+on:
+  push:
+    branches: [ci/r7-p51-assembly-test-20261216]
+    paths: ['ci/r7-p51-package/test_assembly.py', '.github/workflows/r7-p51-assembly-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Fetch immutable tested controller artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for spec in 16766075965:p4 16974962374:delta; do
+            id="${spec%:*}"; name="${spec#*:}"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/Xenofan-git/CSQTT-Core/actions/artifacts/$id/zip" -o "$name.zip"
+          done
+          echo 'afc9dd0683ec31b2da07653a5f7dd9766a64d3703689ed2ce6b972d7b61fb6d2  p4.zip' | sha256sum -c -
+          echo '4bb92c7d4a08ac8827155af387be25ecbb64be98f50dc75cb9619f6c59e7b2dd  delta.zip' | sha256sum -c -
+          mkdir -p unpack
+          unzip -q delta.zip -d unpack
+          find unpack -maxdepth 3 -type f -name SHA256SUMS -print
+      - name: Verify assembly without modifying any services
+        run: |
+          set -euo pipefail
+          digest=214d578c10deea4d4664ed060d609f9bf1a8ef7d036aed48020a41e04659ae75
+          mapfile -t manifests < <(find unpack -type f -name SHA256SUMS)
+          test "${#manifests[@]}" = 1
+          dir="$(dirname "${manifests[0]}")"
+          python3 ci/r7-p51-package/prepare_update.py verify "$dir" "$digest"
+          python3 ci/r7-p51-package/test_assembly.py p4.zip "$dir" "$PWD" | tee assembly-tests.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r7-p51-assembly-test-evidence
+          path: assembly-tests.log
+          if-no-files-found: ignore
+          retention-days: 7
