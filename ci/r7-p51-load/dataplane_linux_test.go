@@ -38,7 +38,9 @@ func TestR7P51DataPlaneIsolated(t *testing.T) {
  hits:=func(label string)string{b,e:=os.ReadFile(filepath.Join(fixtureDir,label+".hits"));if e!=nil&&!os.IsNotExist(e){t.Fatal(e)};return string(b)}
  decoyBefore:=hits("DECOY")
  if decoyBefore!="TCP\n"{t.Fatalf("decoy control path not established: %q",decoyBefore)}
- s:=NewSocks5Server("127.0.0.1:0")
+ // Use production-style stable port in this private namespace. An ephemeral
+ // port would trigger the existing five-second address-change polling.
+ s:=NewSocks5Server("127.0.0.1:12500")
  if s.SetTunnelDNS([]net.IP{net.ParseIP("203.0.113.53")})!=1{t.Fatal("fixture DNS refused")}
  if err=s.Start();err!=nil{t.Fatal(err)}
  defer s.Stop()
