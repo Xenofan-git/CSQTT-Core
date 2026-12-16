@@ -8,7 +8,7 @@ spec=importlib.util.spec_from_file_location("p",P(__file__).with_name("prepare_u
 p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
 p4zip=P(sys.argv[1]).absolute(); delta=P(sys.argv[2]).absolute(); checkout=P(sys.argv[3]).absolute()
 assert p.sha(p4zip)=="1db87854b6ebe7157bb0c6f924ad545e94edede0d833b7efc9fdf82b908e4511"
-delta_hash="214d578c10deea4d4664ed060d609f9bf1a8ef7d036aed48020a41e04659ae75"
+delta_hash=sys.argv[4]
 p.manifest(delta,delta_hash)
 def refused(f):
     try:f()

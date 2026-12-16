@@ -141,8 +141,18 @@ def assemble(base,delta,out,delta_digest,base_digest=BASE_DIGEST):
             f=regular(delta,rel);p=dst/rel;p.parent.mkdir(parents=True,exist_ok=True)
             require(rel in (INST,CTRL) or not p.exists(),"unexpected base metadata collision")
             shutil.copyfile(f,p);p.chmod(0o755 if rel in (INST,CTRL) else 0o644)
-        lines=[l.strip().strip('"') for l in (dst/INST).read_text().splitlines() if re.match(r'^  "(controller|client|server-[a-z0-9]+)\|',l)]
-        require(len(lines)==5,"unexpected component pins")
+        # Parse only RELEASE, never the unrelated MANAGED target array.
+        source=(dst/INST).read_text().splitlines()
+        require(source.count("readonly RELEASE=(")==1,"missing/ambiguous RELEASE block")
+        start=source.index("readonly RELEASE=(")+1
+        end=source.index(")",start)
+        lines=[l.strip().strip('"') for l in source[start:end]]
+        names=[]
+        for line in lines:
+            fields=line.split("|")
+            require(len(fields)==5 and fields[2].isdigit() and re.fullmatch(r"[0-9a-f]{64}",fields[3]),"invalid component pin")
+            names.append(fields[0])
+        require(names==["controller","client","server-amd64","server-arm64","server-armv7"],"unexpected component pins")
         (dst/"components.txt").write_text("# Informational; installer pins are authoritative.\n"+"\n".join(lines)+"\n")
         digest=write_manifest(dst)
         result=manifest(dst,digest)
