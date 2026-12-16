@@ -7,7 +7,7 @@ P=pathlib.Path
 spec=importlib.util.spec_from_file_location("p",P(__file__).with_name("prepare_update.py"))
 p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
 p4zip=P(sys.argv[1]).absolute(); delta=P(sys.argv[2]).absolute(); checkout=P(sys.argv[3]).absolute()
-assert p.sha(p4zip)=="afc9dd0683ec31b2da07653a5f7dd9766a64d3703689ed2ce6b972d7b61fb6d2"
+assert p.sha(p4zip)=="1db87854b6ebe7157bb0c6f924ad545e94edede0d833b7efc9fdf82b908e4511"
 delta_hash="214d578c10deea4d4664ed060d609f9bf1a8ef7d036aed48020a41e04659ae75"
 p.manifest(delta,delta_hash)
 def refused(f):
@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory(prefix="p51-assembly-fixture-") as work:
         matches=[n for n in z.namelist() if not n.endswith("/") and pathlib.PurePosixPath(n).name in ("csqtt-core-headless-linux-arm64","csqtt-core-go-supervisor-arm64","csqtt-core-headless")]
         assert len(matches)==1, "unexpected P4 controller artifact layout: "+str(z.namelist())
         with z.open(matches[0]) as src,ctl.open("xb") as dst:shutil.copyfileobj(src,dst)
-    assert p.sha(ctl)==p.OLD_SHA and ctl.stat().st_size==14221474
+    assert p.sha(ctl)==p.OLD_SHA and ctl.stat().st_size==14221474, (p.sha(ctl),ctl.stat().st_size)
     ctl.chmod(0o755)
     for name in (p.INST,"webkit-lifecycle.py","README-R7-P4-RU.md"):
         shutil.copyfile(checkout/"ci/r7-p4/packaging"/name,base/name)

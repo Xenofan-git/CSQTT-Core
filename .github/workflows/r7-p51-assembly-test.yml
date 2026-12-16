@@ -20,11 +20,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for spec in 16766075965:p4 16974962374:delta; do
+          for spec in 16740596506:p4 16974962374:delta; do
             id="${spec%:*}"; name="${spec#*:}"
             curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/Xenofan-git/CSQTT-Core/actions/artifacts/$id/zip" -o "$name.zip"
           done
-          echo 'afc9dd0683ec31b2da07653a5f7dd9766a64d3703689ed2ce6b972d7b61fb6d2  p4.zip' | sha256sum -c -
+          echo '1db87854b6ebe7157bb0c6f924ad545e94edede0d833b7efc9fdf82b908e4511  p4.zip' | sha256sum -c -
           echo '4bb92c7d4a08ac8827155af387be25ecbb64be98f50dc75cb9619f6c59e7b2dd  delta.zip' | sha256sum -c -
           mkdir -p unpack
           unzip -q delta.zip -d unpack
