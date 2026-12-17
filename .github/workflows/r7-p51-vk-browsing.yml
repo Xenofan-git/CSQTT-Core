@@ -1,0 +1,97 @@
+name: CSQTT Core R7-P5.1 VK browsing
+on:
+  push:
+    branches: [fix/r7-p51-health-layout-20261217]
+    paths: ['ci/r7-p51-vk-browsing/**', '.github/workflows/r7-p51-vk-browsing.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Reconstruct accepted health-layout then VK window overlay
+        run: bash ci/r7-p51-vk-browsing/reconstruct.sh
+      - name: Install Chromium test fixture
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install playwright==1.51.0
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Test both button grids and noVNC fitted surface
+        run: |
+          set -o pipefail
+          .venv/bin/python ci/r7-p51-vk-browsing/test_paste.py candidate/controller/frontend/index.html | tee dist/layout-test.log
+          .venv/bin/python ci/r7-p51-health-layout/test_layout.py dist/before.html candidate/controller/frontend/index.html | tee dist/health-regression.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r7-p51-vk-browsing-evidence
+          path: |
+            health-layout-*.png
+            dist/layout-test.log
+            dist/health-regression.log
+          if-no-files-found: ignore
+          retention-days: 7
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@v5
+      - name: Reconstruct accepted health-layout then VK window overlay
+        run: bash ci/r7-p51-vk-browsing/reconstruct.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: candidate/controller/go.sum
+      - name: Native ARM64 candidate build
+        working-directory: candidate/controller
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          gofmt -w vk_browser_linux.go vk_browser_linux_test.go app_linux.go headless_main.go csqtt_health_linux.go csqtt_health_linux_test.go csqtt_core_socks5_linux.go csqtt_socks_policy_linux.go csqtt_health_r7p5_linux_test.go vk_browser_r7p5_linux_test.go r7p51_linux_test.go
+          go mod download
+          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.buildCommit=$GITHUB_SHA -X main.buildRunID=$GITHUB_RUN_ID -X main.buildRunNumber=$GITHUB_RUN_NUMBER -X main.buildDate=$(date -u +%FT%TZ) -X main.buildBranch=$GITHUB_REF_NAME" -o ../../dist/csqtt-core-headless-linux-arm64 .
+          file ../../dist/csqtt-core-headless-linux-arm64
+          readelf -h ../../dist/csqtt-core-headless-linux-arm64
+          cd ../../dist
+          sha256sum csqtt-core-headless-linux-arm64 > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Controller regression
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=12m ./... 2>&1 | tee ../../dist/controller-tests.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csqtt-core-r7-p51-vk-browsing-linux-arm64
+          path: |
+            dist/csqtt-core-headless-linux-arm64
+            dist/SHA256SUMS
+            ci/r7-p1/LICENSE*
+            ci/r7-p1/PROVENANCE.md
+            ci/r7-p5/PROVENANCE.md
+            ci/r7-p51/PROVENANCE.md
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r7-p51-vk-browsing-controller-tests
+          path: dist/controller-tests.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  webkit-tabs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash ci/r7-p51-vk-browsing/reconstruct.sh
+      - name: Real Debian 13 WebKitGTK navigation, popup and language tests
+        run: |
+          docker run --rm -v "$PWD:/work" debian:13-slim bash -ec 'apt-get update -qq; apt-get install -y --no-install-recommends python3 python3-gi gir1.2-webkit2-4.1 xvfb xauth xdotool openssl fonts-dejavu-core >/dev/null; cd /work; export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1; xvfb-run -a /usr/bin/python3 ci/r7-p51-vk-window/test_webkit.py candidate/controller/vk-browser-runtime.py; xvfb-run -a --server-args="-screen 0 1280x900x24" /usr/bin/python3 ci/r7-p51-vk-browsing/test_tabs.py candidate/controller/vk-browser-runtime.py'

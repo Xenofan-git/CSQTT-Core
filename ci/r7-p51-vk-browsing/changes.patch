@@ -1,0 +1,492 @@
+--- a/vk-browser-runtime.py
++++ b/vk-browser-runtime.py
+@@ -102,6 +102,109 @@
+     return back
+ 
+ 
++
++class LoginTabs:
++    """Ordinary user-driven browsing, with related WebKit views in one window.
++
++    This is not used by the separately approved OAuth token action. All tabs
++    share only the current mode's private context and use the same policy.
++    """
++    def __init__(self, Gtk, WebKit2, layout, view, start_url, configure, emit):
++        self.Gtk, self.WebKit2 = Gtk, WebKit2
++        self.start_url, self.configure, self.emit = start_url, configure, emit
++        self.root = view
++        self.notebook = Gtk.Notebook()
++        self.notebook.set_scrollable(True)
++        self.notebook.set_show_tabs(False)
++        self.notebook.set_show_border(False)
++        self.pages = {}
++        self.serial = 0
++        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
++        bar.set_border_width(4)
++        self.back = Gtk.Button(label="← Назад")
++        self.forward = Gtk.Button(label="Вперёд →")
++        self.reload = Gtk.Button(label="Обновить")
++        self.home = Gtk.Button(label="VK")
++        for control in (self.back, self.forward, self.reload, self.home):
++            bar.pack_start(control, False, False, 0)
++        self.back.connect("clicked", lambda _: self.active().go_back())
++        self.forward.connect("clicked", lambda _: self.active().go_forward())
++        self.reload.connect("clicked", lambda _: self.active().reload())
++        self.home.connect("clicked", lambda _: self.active().load_uri(self.start_url))
++        self.home.set_sensitive(bool(start_url))
++        layout.pack_start(bar, False, False, 0)
++        layout.pack_start(self.notebook, True, True, 0)
++        self.notebook.connect("switch-page", self.switched)
++        self.add(view)
++
++    def active(self):
++        return self.notebook.get_nth_page(self.notebook.get_current_page())
++
++    def refresh(self, view=None, *_):
++        view = view if isinstance(view, self.WebKit2.WebView) else self.active()
++        if view is not None:
++            self.back.set_sensitive(view.can_go_back())
++            self.forward.set_sensitive(view.can_go_forward())
++
++    def switched(self, _, view, index):
++        self.refresh(view)
++        self.emit("page_loading" if view.is_loading() else "page_loaded")
++
++    def add(self, view):
++        Gtk = self.Gtk
++        self.serial += 1
++        label = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
++        label.pack_start(Gtk.Label(label="VK" if view is self.root else "Окно " + str(self.serial - 1)), False, False, 0)
++        if view is not self.root:
++            close = Gtk.Button(label="×")
++            close.set_relief(Gtk.ReliefStyle.NONE)
++            close.set_tooltip_text("Закрыть вкладку")
++            close.connect("clicked", lambda _: self.close(view))
++            label.pack_start(close, False, False, 0)
++        self.pages[view] = label
++        self.configure(view)
++        view.connect("create", self.create)
++        view.connect("close", lambda v: self.close(v))
++        view.connect("load-changed", self.changed)
++        label.show_all()
++        index = self.notebook.append_page(view, label)
++        view.show()
++        self.notebook.set_show_tabs(len(self.pages) > 1)
++        self.notebook.set_current_page(index)
++        self.refresh(view)
++
++    def changed(self, view, event):
++        if view is self.active():
++            self.refresh(view)
++
++    def create(self, opener, action):
++        # Browser-like popup blocker/limit. Keep related-view semantics (opener,
++        # session storage, postMessage) instead of replacing the parent page.
++        uri = action.get_request().get_uri()
++        if not action.is_user_gesture() or not allowed_navigation(uri) or len(self.pages) >= 3:
++            return None
++        child = self.WebKit2.WebView.new_with_related_view(opener)
++        self.add(child)
++        return child
++
++    def close(self, view):
++        # A site's window.close() may close its own popup, never the main UI.
++        if view is self.root or view not in self.pages:
++            return
++        self.pages.pop(view)
++        self.notebook.remove_page(self.notebook.page_num(view))
++        view.destroy()
++        self.notebook.set_show_tabs(len(self.pages) > 1)
++        self.refresh()
++
++
++def allowed_navigation(uri):
++    try:
++        u = urlsplit(uri)
++        return (u.scheme == "https" and bool(u.hostname)) or uri == "about:blank"
++    except (ValueError, TypeError):
++        return False
++
+ def main():
+     os.umask(0o077)
+     spec = json.loads(sys.stdin.buffer.readline(32769))
+@@ -182,26 +285,22 @@
+             raise RuntimeError("display unavailable")
+         context = browser_context(WebKit2, profile, os.environ["XDG_CACHE_HOME"])
+         view = WebKit2.WebView.new_with_context(context)
+-        settings = view.get_settings()
+-        settings.set_enable_developer_extras(False)
+-        settings.set_enable_media_stream(False)
+-        settings.set_enable_webaudio(False)
+         window = Gtk.Window(title="CSQTT Core — VK")
+         window.set_default_size(1024, 768)
+         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+         window.add(layout)
+-        layout.pack_start(view, True, True, 0)
+         window.connect("delete-event", lambda *_: (stop.set(), True)[1])
+-        view.connect("permission-request", lambda _, request: (request.deny(), True)[1])
+         context.connect("download-started", lambda _, download: download.cancel())
+-        view.connect("web-process-terminated", lambda *_: fail())
+         # A registered callback is intercepted before network navigation. It
+         # travels solely over private IPC to the owner-bound PKCE manager.
+         callback = urlsplit(spec.get("redirect_uri", ""))
+         callback_sent = False
+         authorization_started = False
+-        install_navigation(Gtk, view, layout, spec)
+-        if spec.get("authorize_url"):
++        login_tabs = None
++        ordinary_login = not spec.get("authorize_url")
++        if not ordinary_login:
++            layout.pack_start(view, True, True, 0)
++            install_navigation(Gtk, view, layout, spec)
+             proceed = Gtk.Button(label="Продолжить авторизацию")
+             layout.pack_start(proceed, False, False, 0)
+             layout.reorder_child(proceed, 0)
+@@ -215,13 +314,17 @@
+                 emit("authorization_started")
+                 view.load_uri(spec["authorize_url"])
+             proceed.connect("clicked", continue_authorization)
+-        def policy(_, decision, kind):
++        def policy(current, decision, kind):
+             nonlocal callback_sent
+             if kind not in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION,
+                             WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
+                 return False
+             uri = decision.get_navigation_action().get_request().get_uri()
+-            u = urlsplit(uri)
++            try:
++                u = urlsplit(uri)
++            except (ValueError, TypeError):
++                decision.ignore()
++                return True
+             if authorization_started and callback.scheme and (u.scheme, u.netloc, u.path) == (callback.scheme, callback.netloc, callback.path):
+                 decision.ignore()
+                 if not callback_sent:
+@@ -231,41 +334,57 @@
+                     else:
+                         emit("callback", query=u.query)
+                 return True
+-            if u.scheme not in ("https", "about"):
++            if not allowed_navigation(uri):
+                 decision.ignore()
+                 return True
+-            if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
++            if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION and not ordinary_login:
+                 decision.ignore()
+-                view.load_uri(uri)
++                current.load_uri(uri)
+                 return True
+             return False
+-        view.connect("decide-policy", policy)
+-        # A cancelled navigation is not a network failure. FINISHED also
+-        # follows failed loads, so retain failure state for each navigation.
+-        navigation_failed = False
+-        def load_changed(_, event):
+-            nonlocal navigation_failed
+-            if event == WebKit2.LoadEvent.STARTED:
+-                navigation_failed = False
+-                emit("page_loading")
+-            elif event == WebKit2.LoadEvent.FINISHED and not navigation_failed and not callback_sent:
+-                resource = view.get_main_resource()
+-                response = resource.get_response() if resource else None
+-                if response and response.get_status_code() >= 400:
++        def configure_view(current):
++            settings = current.get_settings()
++            settings.set_enable_developer_extras(False)
++            settings.set_enable_media_stream(False)
++            settings.set_enable_webaudio(False)
++            current.connect("permission-request", lambda _, request: (request.deny(), True)[1])
++            current.connect("decide-policy", policy)
++            navigation_failed = False
++            def visible():
++                return login_tabs is None or current is login_tabs.active()
++            def load_changed(_, event):
++                nonlocal navigation_failed
++                if event == WebKit2.LoadEvent.STARTED:
++                    navigation_failed = False
++                    if visible():
++                        emit("page_loading")
++                elif event == WebKit2.LoadEvent.FINISHED and not navigation_failed and not callback_sent and visible():
++                    resource = current.get_main_resource()
++                    response = resource.get_response() if resource else None
++                    emit("load_error" if response and response.get_status_code() >= 400 else "page_loaded")
++            def load_failed(_, event, uri, error):
++                nonlocal navigation_failed
++                navigation_failed = True
++                if callback_sent:
++                    return True
++                if error.domain == "WebKitNetworkError" and error.code == int(WebKit2.NetworkError.CANCELLED):
++                    return True
++                if visible():
+                     emit("load_error")
++                return False
++            def terminated(*_):
++                if ordinary_login:
++                    if visible():
++                        emit("load_error")
+                 else:
+-                    emit("page_loaded")
+-        def load_failed(_, event, uri, error):
+-            nonlocal navigation_failed
+-            navigation_failed = True
+-            if callback_sent:
+-                return True
+-            if error.domain == "WebKitNetworkError" and error.code == int(WebKit2.NetworkError.CANCELLED):
+-                return True
+-            emit("load_error")
+-            return False
+-        view.connect("load-changed", load_changed)
+-        view.connect("load-failed", load_failed)
++                    fail()
++            current.connect("load-changed", load_changed)
++            current.connect("load-failed", load_failed)
++            current.connect("web-process-terminated", terminated)
++        if ordinary_login:
++            login_tabs = LoginTabs(Gtk, WebKit2, layout, view, spec.get("start_url"), configure_view, emit)
++        else:
++            configure_view(view)
+         window.show_all()
+         if spec.get("start_authorization") == "yes" and spec.get("authorize_url"):
+             view.load_uri("about:blank")
+--- a/vk_browser_linux.go
++++ b/vk_browser_linux.go
+@@ -34,7 +34,8 @@
+ //go:embed vk-browser-runtime.py
+ var vkBrowserRuntime string
+ 
+-const vkBrowserLifetime = 5 * time.Minute
++const vkBrowserLifetime = 5 * time.Minute // explicit token action
++const vkLoginBrowserLifetime = 2 * time.Hour // ordinary owner browsing
+ const vkManualCopyLifetime = 60 * time.Second
+ const vkPublicWebsite = "https://m.vk.ru/login"
+ 
+@@ -76,6 +77,7 @@
+ 	fixturePage bool
+ 	run         func(context.Context, *vkBrowserSession, string, chan<- vkBrowserEvent) error
+ 	lifetime    time.Duration
++	loginLifetime time.Duration
+ }
+ type vkBrowserEvent struct {
+ 	Event string `json:"event"`
+@@ -83,7 +85,7 @@
+ }
+ 
+ func newVKBrowserManager(auth *panelSessionAuth, save func(string) error) *vkBrowserManager {
+-	m := &vkBrowserManager{auth: auth, save: save, lifetime: vkBrowserLifetime,
++	m := &vkBrowserManager{auth: auth, save: save, lifetime: vkBrowserLifetime, loginLifetime: vkLoginBrowserLifetime,
+ 		rootfs:        os.Getenv("CSQTT_VK_BROWSER_ROOTFS"),
+ 		oauthConfig:   vkidoauth.Config{ClientID: os.Getenv("CSQTT_VK_CLIENT_ID"), RedirectURI: os.Getenv("CSQTT_VK_REDIRECT_URI"), Scope: os.Getenv("CSQTT_VK_SCOPE")},
+ 		callsApproved: vkTokenActionApprovedFromEnv(os.Getenv)}
+@@ -209,14 +211,18 @@
+ 		return vkBrowserState{}, errors.New("Не удалось создать сеанс")
+ 	}
+ 	id := hex.EncodeToString(key[:])
+-	// Reserve time to stop the unit and remove its temporary display files before
+-	// the advertised five-minute limit. Short fixture timeouts stay exact.
+-	liveFor := m.lifetime
+-	if liveFor == vkBrowserLifetime {
++	// Ordinary browsing is longer-lived; explicit OAuth retains its existing
++	// short deadline. Short supervisor fixture overrides stay exact.
++	lifetime := m.lifetime
++	if action == "login" && lifetime == vkBrowserLifetime {
++		lifetime = m.loginLifetime
++	}
++	liveFor := lifetime
++	if liveFor > 3*time.Second {
+ 		liveFor -= 3 * time.Second
+ 	}
+ 	ctx, cancel := context.WithTimeout(context.Background(), liveFor)
+-	s := &vkBrowserSession{vkBrowserState: vkBrowserState{ID: id, State: "starting", Message: "Запуск браузера…", Expires: time.Now().Add(m.lifetime).UnixMilli(), OAuthConfigured: m.oauth != nil, Phase: "login", Source: source, Action: action}, owner: owner, unit: "csqtt-vk-" + id, done: make(chan struct{}), cancel: cancel, lastSeen: time.Now()}
++	s := &vkBrowserSession{vkBrowserState: vkBrowserState{ID: id, State: "starting", Message: "Запуск браузера…", Expires: time.Now().Add(lifetime).UnixMilli(), OAuthConfigured: m.oauth != nil, Phase: "login", Source: source, Action: action}, owner: owner, unit: "csqtt-vk-" + id, done: make(chan struct{}), cancel: cancel, lastSeen: time.Now()}
+ 	s.socket = filepath.Join("/run", s.unit, "ws.sock")
+ 	authURL := vkPublicWebsite
+ 	if m.fixturePage {
+@@ -246,6 +252,9 @@
+ // Caller holds m.mu. Page navigation is separate from display readiness.
+ func (m *vkBrowserManager) browserMessage(s *vkBrowserSession) string {
+ 	if s.pageError {
++		if s.Action == "login" {
++			return "Страница VK не загрузилась. Нажмите «Обновить» или «Назад» в браузере."
++		}
+ 		return "Страница VK не загрузилась. Закройте окно и повторите вход."
+ 	}
+ 	if s.PageLoading {
+@@ -257,7 +266,7 @@
+ 	if s.Action == "token" {
+ 		return "Открывается страница разрешений VK…"
+ 	}
+-	return "Этап 1: войдите в VK. Закрытие сохраняет браузерную сессию; токен не запрашивается. Состояние входа проверяйте в окне VK."
++	return "Этап 1: войдите в VK и пользуйтесь сайтом. Закрытие сохраняет профиль; токен не запрашивается."
+ }
+ func (m *vkBrowserManager) pageEvent(s *vkBrowserSession, event string) {
+ 	m.mu.Lock()
+@@ -523,6 +532,9 @@
+ 			return errors.New("browser runtime unavailable")
+ 		}
+ 	}
++	// Choose a bounded budget from current free memory, preserving a reserve
++	// for the host and both networking cores. Never remove the service cap.
++	memoryMax := vkBrowserMemoryLimitMiB(vkBrowserAvailableMiB())
+ 	args := []string{"--quiet", "--wait", "--pipe", "--collect", "--unit=" + s.unit, "--setenv=LANG=C.UTF-8",
+ 		"--property=Type=exec", "--property=DynamicUser=yes", "--property=RuntimeDirectory=" + s.unit, "--property=RuntimeDirectoryMode=0700",
+ 		"--property=RootDirectory=" + m.rootfs, "--property=BindReadOnlyPaths=/etc/resolv.conf:/etc/resolv.conf /etc/hosts:/etc/hosts /etc/ssl/certs:/etc/ssl/certs", "--property=BindPaths=/run/" + s.unit + ":/run/browser",
+@@ -530,7 +542,7 @@
+ 		"--property=ProtectKernelTunables=yes", "--property=ProtectKernelModules=yes", "--property=ProtectControlGroups=yes",
+ 		"--property=NoNewPrivileges=yes", "--property=CapabilityBoundingSet=", "--property=RestrictSUIDSGID=yes",
+ 		"--property=TemporaryFileSystem=/var/lib/xkb:rw /tmp:rw /var/tmp:rw",
+-		"--property=MemoryMax=600M", "--property=MemorySwapMax=0", "--property=CPUQuota=100%", "--property=Nice=19", "--property=TasksMax=128",
++		"--property=MemoryMax=" + strconv.FormatInt(memoryMax, 10) + "M", "--property=MemorySwapMax=0", "--property=CPUQuota=100%", "--property=Nice=19", "--property=TasksMax=128",
+ 		"--property=RuntimeMaxSec=" + strconv.FormatInt(max(1, time.Until(time.UnixMilli(s.Expires)).Milliseconds()), 10) + "ms", "--property=TimeoutStopSec=3", "--property=KillMode=control-group", "--property=UMask=0077",
+ 	}
+ 	var allowed unix.CPUSet
+@@ -924,10 +936,10 @@
+ 	mux.Handle("/vk/browser/", vkBrowser.handler())
+ }
+ 
+-func vkBrowserResourcesOK(reserveMiB int64) bool {
++func vkBrowserAvailableMiB() int64 {
+ 	data, err := os.ReadFile("/proc/meminfo")
+ 	if err != nil {
+-		return false
++		return 0
+ 	}
+ 	available := int64(0)
+ 	for _, line := range strings.Split(string(data), "\n") {
+@@ -936,7 +948,23 @@
+ 			available, _ = strconv.ParseInt(fields[1], 10, 64)
+ 		}
+ 	}
+-	if available < reserveMiB*1024 {
++	return available / 1024
++}
++
++func vkBrowserMemoryLimitMiB(availableMiB int64) int64 {
++	// Keep at least 768 MiB headroom when raising the original 600 MiB cap.
++	switch {
++	case availableMiB >= 2304:
++		return 1536
++	case availableMiB >= 1792:
++		return 1024
++	default:
++		return 600
++	}
++}
++
++func vkBrowserResourcesOK(reserveMiB int64) bool {
++	if vkBrowserAvailableMiB() < reserveMiB {
+ 		return false
+ 	}
+ 	var disk syscall.Statfs_t
+--- a/vk_browser_linux_test.go
++++ b/vk_browser_linux_test.go
+@@ -473,12 +473,29 @@
+ 	}
+ }
+ 
++func TestVKBrowserLoginLifetimeAndMemoryBudget(t *testing.T) {
++	m, owner := browserFixture(t)
++	start := time.Now()
++	s, err := m.begin(owner)
++	if err != nil { t.Fatal(err) }
++	if remaining := time.UnixMilli(s.Expires).Sub(start); remaining < vkLoginBrowserLifetime-time.Second || remaining > vkLoginBrowserLifetime+time.Second {
++		t.Fatalf("login duration %v", remaining)
++	}
++	if vkBrowserLifetime != 5*time.Minute { t.Fatal("OAuth deadline changed") }
++	for _, v := range []struct{ available, want int64 }{{1200,600},{1791,600},{1792,1024},{2303,1024},{2304,1536},{3000,1536}} {
++		if got := vkBrowserMemoryLimitMiB(v.available); got != v.want || v.available-got < 600 { t.Fatalf("budget %d: %d",v.available,got) }
++	}
++	if !m.stop(owner,s.ID) { t.Fatal("close rejected") }
++	<-m.active.done
++}
++
+ func TestVKBrowserRealFiveMinuteLimit(t *testing.T) {
+ 	if os.Getenv("CSQTT_WEBKIT_FIVE_MINUTE") != "yes" {
+ 		t.Skip("explicit default lifetime acceptance only")
+ 	}
+ 	m, o := browserFixture(t)
+ 	m.run = m.runSystemd
++	m.loginLifetime = vkBrowserLifetime // exercise the original short supervisor boundary
+ 	defer m.shutdown()
+ 	started := time.Now()
+ 	state, err := m.begin(o)
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -1576,7 +1576,7 @@
+   <button type="button" class="secondary block-button" id="vkManualReveal">Показать токен</button>
+   <div id="vkManualResultField" class="field hidden"><label for="vkManualResult">Данные для ручного импорта</label><textarea id="vkManualResult" readonly rows="3" autocomplete="off" spellcheck="false"></textarea><button type="button" class="secondary" id="vkManualCopy">Скопировать токен</button></div>
+  </div>
+- <div class="row"><button id="vkKeyboard" class="secondary small" disabled>Клавиатура</button><button id="vkRetry" class="secondary small hidden">Повторить</button></div>
++ <div class="row"><button id="vkKeyboard" class="secondary small" disabled>Клавиатура</button><button id="vkPaste" class="secondary small" disabled>Вставить с компьютера</button><button id="vkRetry" class="secondary small hidden">Повторить</button></div>
+  <textarea id="vkKeyboardInput" class="hidden" aria-label="Ввод в браузер" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Ввод в браузер"></textarea>
+  </div></div>
+ <script>
+@@ -1962,7 +1962,7 @@
+ function showVkImport(open){$('vkImportPanel').classList.toggle('hidden',!open);$('toggleVkImport').setAttribute('aria-expanded',String(open));if(!open)$('vkTokenInput').value='';}
+ let vkRemote=null,vkSession=null,vkPoll=null,vkOpening=false,vkPreviousFocus=null,vkStopResize=null,vkResizeFit=null,vkLoginSource="autoVk",vkLoginAction="login",vkManualClearTimer=null;
+ function vkMessage(text,busy=false){$('vkRemoteMessage').textContent=text;$('vkRemoteSpinner').classList.toggle('hidden',!busy)}
+-function vkDisconnect(){vkResizeFit=null;if(vkStopResize){vkStopResize();vkStopResize=null}if(vkRemote){vkRemote.disconnect();vkRemote=null}$('vkRemoteScreen').replaceChildren();const input=$('vkKeyboardInput');input.value='';input.classList.add('hidden');$('vkKeyboard').disabled=true}
++function vkDisconnect(){vkResizeFit=null;if(vkStopResize){vkStopResize();vkStopResize=null}if(vkRemote){vkRemote.disconnect();vkRemote=null}$('vkRemoteScreen').replaceChildren();const input=$('vkKeyboardInput');input.value='';input.classList.add('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true}
+ function clearVkManualResult(){
+  clearTimeout(vkManualClearTimer);vkManualClearTimer=null;
+  $('vkManualResult').value='';$('vkManualResultField').classList.add('hidden');
+@@ -1998,19 +1998,19 @@
+    };
+    vkResizeFit=fit;const observer=new ResizeObserver(fit);observer.observe(screen);window.addEventListener('resize',fit);
+    vkStopResize=()=>{observer.disconnect();window.removeEventListener('resize',fit)};
+-   remote.addEventListener('connect',()=>{width=-1;height=-1;fit();$('vkKeyboard').disabled=false});
+-   vkRemote.addEventListener('disconnect',()=>{if(vkSession===id)vkMessage('Соединение с браузером завершено. Можно повторить вход.')});
++   remote.addEventListener('connect',()=>{width=-1;height=-1;fit();$('vkKeyboard').disabled=false;$('vkPaste').disabled=false});
++   vkRemote.addEventListener('disconnect',()=>{if(vkSession===id){$('vkKeyboard').disabled=true;$('vkPaste').disabled=true;vkMessage('Соединение с браузером завершено. Можно повторить вход.')}});
+    vkRemote.addEventListener('securityfailure',()=>vkMessage('Доступ к браузеру отклонён. Войдите в панель заново.'));
+   }
+   if(s.state==='success'&&s.action==='token'){
+    vkDisconnect();$('vkRemoteScreen').classList.add('hidden');
+    $('vkManualResultPanel').classList.remove('hidden');
+    $('vkManualReveal').disabled=!s.manualCopyReady;
+-   $('vkRetry').classList.remove('hidden');$('vkKeyboard').disabled=true;
++   $('vkRetry').classList.remove('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true;
+    vkMessage(s.manualCopyReady?'Токен получен. Покажите и скопируйте его.':'Токен больше недоступен. Повторите вход.');
+    return;
+   }
+-  if(['closed','expired','error','success'].includes(s.state)){vkSession=null;vkDisconnect();$('vkRetry').classList.remove('hidden');$('vkKeyboard').disabled=true;if(s.state==='success'){await closeVkBrowser();await refreshAll(true);toast('Авторизация VK завершена')}return}
++  if(['closed','expired','error','success'].includes(s.state)){vkSession=null;vkDisconnect();$('vkRetry').classList.remove('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true;if(s.state==='success'){await closeVkBrowser();await refreshAll(true);toast('Авторизация VK завершена')}return}
+   // Some embedded WebKit views update their layout without promptly
+   // delivering resize notifications. Recheck on the existing heartbeat.
+   vkResizeFit?.();
+@@ -2019,7 +2019,7 @@
+ }
+ async function beginVkBrowserLogin(source="autoVk",action="login"){
+  if(vkOpening||vkSession)return;clearVkManualResult();vkOpening=true;vkLoginSource=source==="manual"?"manual":"autoVk";vkLoginAction=action==="token"?"token":"login";vkPreviousFocus=document.activeElement;
+- $('vkBrowserOverlay').classList.remove('hidden');$(vkLoginAction==='token'?(vkLoginSource==='manual'?'manualVkGetToken':'vkGetToken'):(vkLoginSource==='manual'?'manualVkLogin':'vkLogin')).setAttribute('aria-expanded','true');$('vkRemoteTitle').textContent=vkLoginAction==='token'?'Получение токена VK':'Авторизация VK';$('vkRetry').classList.add('hidden');$('vkKeyboard').disabled=true;$('vkRemoteClose').focus();vkMessage('Запуск браузера…',true);
++ $('vkBrowserOverlay').classList.remove('hidden');$(vkLoginAction==='token'?(vkLoginSource==='manual'?'manualVkGetToken':'vkGetToken'):(vkLoginSource==='manual'?'manualVkLogin':'vkLogin')).setAttribute('aria-expanded','true');$('vkRemoteTitle').textContent=vkLoginAction==='token'?'Получение токена VK':'Авторизация VK';$('vkRetry').classList.add('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true;$('vkRemoteClose').focus();vkMessage('Запуск браузера…',true);
+  try{const s=await req('/vk/browser/start?source='+encodeURIComponent(vkLoginSource)+'&action='+encodeURIComponent(vkLoginAction),'POST');if($('vkBrowserOverlay').classList.contains('hidden')){await req('/vk/browser/close?id='+encodeURIComponent(s.id),'POST');return}vkSession=s.id;await pollVkBrowser()}catch(e){vkMessage(e.message||'Не удалось запустить браузер. Повторите вход.');$('vkRetry').classList.remove('hidden')}finally{vkOpening=false}
+ }
+ async function clearVkProfile(source){
+@@ -2054,11 +2054,26 @@
+ $('vkRemoteClose').addEventListener('click',closeVkBrowser);
+ $('vkRetry').addEventListener('click',async()=>{const source=vkLoginSource,action=vkLoginAction;if(vkSession)await closeVkBrowser();await beginVkBrowserLogin(source,action)});
+ $('vkKeyboard').addEventListener('click',()=>{$('vkKeyboardInput').classList.toggle('hidden');$('vkKeyboardInput').focus()});
++// User-initiated one-way paste into the currently focused remote field. No
++// clipboard polling, storage, server API or shared desktop clipboard.
++function vkPasteText(value,remote){
++ if(!remote||vkRemote!==remote||$('vkPaste').disabled||!value)return;
++ if(value.length>4096||/[\u0000-\u001f\u007f]/.test(value)){toast('Для вставки выберите одну строку текста до 4096 символов.',true);return}
++ for(const c of value){const n=c.codePointAt(0);remote.sendKey(n>255?0x01000000+n:n)}
++}
++$('vkPaste').addEventListener('click',async()=>{
++ const remote=vkRemote;if(!remote)return;
++ try{const value=await navigator.clipboard.readText();vkPasteText(value,remote)}
++ catch(_){if(vkRemote!==remote)return;const field=$('vkKeyboardInput');field.classList.remove('hidden');field.focus();toast('Вставьте текст в поле ввода (Ctrl+V).')}
++});
++function vkPasteEvent(e){if(!vkRemote||!e.clipboardData)return;e.preventDefault();vkPasteText(e.clipboardData.getData('text/plain'),vkRemote);$('vkKeyboardInput').value=''}
++$('vkKeyboardInput').addEventListener('paste',vkPasteEvent);
++$('vkRemoteScreen').addEventListener('paste',vkPasteEvent);
+ function sendVkText(){const el=$('vkKeyboardInput');if(!vkRemote)return;for(const c of el.value){const n=c.codePointAt(0);vkRemote.sendKey(n>255?0x01000000+n:n)}el.value=''}
+ $('vkKeyboardInput').addEventListener('input',e=>{if(!e.isComposing)sendVkText()});
+ $('vkKeyboardInput').addEventListener('compositionend',sendVkText);
+ $('vkKeyboardInput').addEventListener('keydown',e=>{if(vkRemote&&['Backspace','Enter','Tab'].includes(e.key)){e.preventDefault();vkRemote.sendKey({Backspace:0xff08,Enter:0xff0d,Tab:0xff09}[e.key])}});
+-$('vkBrowserOverlay').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();closeVkBrowser()}if(e.key==='Tab'&&e.target!==$('vkKeyboardInput')){const all=[...$('vkBrowserOverlay').querySelectorAll('button:not(:disabled),textarea:not(.hidden)')].filter(x=>!x.classList.contains('hidden')&&x.offsetParent!==null);const first=all[0],last=all.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
++$('vkBrowserOverlay').addEventListener('keydown',e=>{if(e.key==='Escape'&&vkLoginAction!=='login'){e.preventDefault();closeVkBrowser()}if(e.key==='Tab'&&e.target!==$('vkKeyboardInput')){const all=[...$('vkBrowserOverlay').querySelectorAll('button:not(:disabled),textarea:not(.hidden)')].filter(x=>!x.classList.contains('hidden')&&x.offsetParent!==null);const first=all[0],last=all.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
+ window.addEventListener('pagehide',()=>{clearVkManualResult();if(vkSession)fetch('/api/vk/browser/close?id='+encodeURIComponent(vkSession),{method:'POST',credentials:'same-origin',keepalive:true}).catch(()=>{})});
+ $('toggleVkImport').addEventListener('click',()=>showVkImport($('vkImportPanel').classList.contains('hidden')));
+ $('closeVkImport').addEventListener('click',()=>showVkImport(false));
