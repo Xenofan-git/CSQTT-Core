@@ -129,3 +129,28 @@
   if(action==='login'||action==='token'){await beginVkBrowserLogin(source,action,slot);return}
   if($('manualTokenInput').value.trim()||$('vkTokenInput').value.trim()){toast('Сохраните или очистите введённый токен перед сменой аккаунта.',true);return}
   vkAccountSwitching=true;renderVkAccounts();
+--- a/controller/vk_manual_api_linux_test.go
++++ b/controller/vk_manual_api_linux_test.go
+@@ -171,13 +171,18 @@
+ 		t.Fatal(err)
+ 	}
+ 	html := string(data)
++	cards := strings.Index(html, `id="vkAccountCards"`)
+ 	start := strings.Index(html, `id="manualTokenBlock"`)
+-	button := strings.Index(html, `id="manualVkLogin"`)
+ 	input := strings.Index(html, `id="manualTokenInput"`)
+-	if start < 0 || button <= start || input <= button {
+-		t.Fatal("manual login must precede token input")
++	if cards < 0 || start <= cards || input <= start {
++		t.Fatal("account cards must precede the manual token input")
+ 	}
+-	for _, want := range []string{"beginVkBrowserLogin('manual','login')", "beginVkBrowserLogin('autoVk')", "beginVkBrowserLogin('manual','token')", "beginVkBrowserLogin('autoVk','token')", `id="vkGetToken"`, `id="manualVkGetToken"`, "&action=", "/vk/browser/start?source=", "/vk/manual/save", `id="manualTokenInput" type="password"`} {
++	for _, old := range []string{`id="vkLogin"`, `id="manualVkLogin"`, `id="vkGetToken"`, `id="manualVkGetToken"`} {
++		if strings.Contains(html, old) {
++			t.Fatalf("duplicate login/token action: %s", old)
++		}
++	}
++	for _, want := range []string{"button('Открыть VK','login')", "button('Получить токен','token')", "beginVkBrowserLogin(source,action,slot)", "action==='token'&&!vkAccounts?.tokenAction", "openVkTokenImport(source)", "if(!manual)showVkImport(true)", "manual?'manualTokenInput':'vkTokenInput'", "&action=", "/vk/browser/start?source=", "/vk/manual/save", `id="manualTokenInput" type="password"`} {
+ 		if !strings.Contains(html, want) {
+ 			t.Fatalf("missing UI contract: %s", want)
+ 		}
