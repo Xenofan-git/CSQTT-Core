@@ -247,3 +247,9 @@
 ## 2026-12-17 — two VK accounts candidate
 - Continuation of R7-P5.1 VK browsing (code 8d3ad501ed65e4879193f88b7a47b0645f216dac). In Tunnel use account 1/2 cards with local browser-profile status. Slot 1 paths unchanged; slot 2 has separate Manual/Auto WebKit profiles and tokens. No identity/avatar inferred from native VK login. Preserve existing token approval and Auto API freeze. Account switches are explicit and fail closed during connected/starting/draining tunnel, browser work or pending token result.
 - New overlay, tests and offline bundle assembly: ci/r7-p51-vk-accounts/. Package lifecycle extends only the four fixed CSQTT profiles and requires existing locks/permissions; full removal preserves private historical backups. No working T6 update or live VK access authorized by this change.
+
+VK account panel: the cards are the single entry point for browser login and
+the explicit token action. Without registered/approved OAuth, the latter
+opens the existing manual import for that mode; never lift provider or Calls
+API gates to make a frontend button work. Keep browser/paste regression
+coverage on the card entry point.

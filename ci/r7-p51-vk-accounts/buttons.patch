@@ -1,0 +1,131 @@
+--- a/controller/frontend/index.html
++++ b/controller/frontend/index.html
+@@ -1073,11 +1073,9 @@
+   min-height:40px;height:40px;padding-block:6px;
+ }
+ #page-settings .vk-session-row{padding-block:7px;gap:8px;}
+-#page-settings .vk-session-row #vkLogin{min-height:36px;padding-block:6px;}
+ @media(max-width:700px){
+   #page-settings :is(#authMode,#vkAuthMode,#turnTransport,#obfs,#fingerprint,#captchaMode,#clientIds){min-height:44px;height:44px;}
+-  #page-settings .vk-session-row #vkLogin{min-height:40px;}
+-}
++  }
+ /* Compact requested Tunnel action buttons; center both button pairs. */
+ @media(min-width:701px){
+   #page-settings #editTunnelAuth{display:block;width:30%;margin-inline:auto;padding-inline:8px;}
+@@ -1366,14 +1364,14 @@
+    <small class="muted" id="vkAccountNotice" role="status">Загрузка аккаунтов VK…</small>
+   </section>
+   <div id="autoVkBlock">
+-  <div class="vk-session-row"><div class="vk-session-copy"><div class="statusline"><span id="vkDot" class="dot"></span><span id="vkState">Проверка токена…</span></div><small id="vkDetails" class="muted">Вход откроется в защищённом окне панели.</small></div><button type="button" id="vkLogin" class="secondary" aria-controls="vkBrowserOverlay" aria-expanded="false">Авторизация</button></div><div class="row"><button type="button" class="secondary block-button" id="vkGetToken" aria-controls="vkBrowserOverlay" aria-expanded="false">Получить токен</button></div>
++  <div class="vk-session-row"><div class="vk-session-copy"><div class="statusline"><span id="vkDot" class="dot"></span><span id="vkState">Проверка токена…</span></div><small id="vkDetails" class="muted">Вход откроется в защищённом окне панели.</small></div></div>
+   <div class="field" style="margin-top:8px"><button type="button" class="secondary small" id="toggleVkImport" aria-controls="vkImportPanel" aria-expanded="false">Ввести токен вручную</button></div>
+   <div id="vkImportPanel" class="hidden" style="margin-top:12px"><p id="vkBrowserStatus" class="muted" role="status">Резервный импорт access_token, полученного разрешённым способом. Никому не передавайте токен или содержащую его ссылку.</p><div class="field"><label for="vkTokenInput">URL после входа VK или access_token</label><textarea id="vkTokenInput" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте конечный URL или токен"></textarea></div><div class="row"><button type="button" id="importVkToken">Сохранить токен</button><button type="button" class="secondary" id="closeVkImport">Отмена</button></div></div>
+   </div>
+   <div class="field"><label for="authMode">Режим авторизации VK</label><select id="authMode"><option value="manual">Ручной (свой токен)</option><option value="autoApi" disabled>Авто API (временно недоступен)</option><option value="autoVk">Авто ВК</option></select><small class="muted">Ручной — импорт собственного VK access token. Авто ВК — существующий вход через защищённое окно панели. Авто API временно отключён. Если ранее выбран Auto API, выберите другой режим и сохраните.</small></div>
+   <div id="manualTokenBlock" class="manual-token hidden" aria-labelledby="manualTokenTitle">
+    <div class="statusline"><span id="manualDot" class="dot bad"></span><span><b id="manualTokenTitle">Токен ручного режима:</b> <span id="manualState" role="status">Проверка…</span></span></div>
+-   <div class="field"><button type="button" class="secondary block-button" id="manualVkLogin" aria-controls="vkBrowserOverlay" aria-expanded="false">Авторизация</button><button type="button" class="secondary block-button" id="manualVkGetToken" aria-controls="vkBrowserOverlay" aria-expanded="false">Получить токен</button><small class="muted">Вход сохраняет браузерный профиль этого режима. Запросите токен отдельно, скопируйте его и сохраните ниже. Автоматической замены нет.</small></div>
++   <div class="field"><small class="muted">Вход в VK и запрос токена находятся в карточке активного аккаунта. Свой токен можно вставить и сохранить ниже.</small></div>
+    <ul class="manual-status muted">
+     <li><span>Локально:</span> <span id="manualLocal">—</span></li>
+     <li><span>Диагностика VK API (необязательно):</span> <span id="manualOnline">—</span></li>
+@@ -1938,7 +1936,7 @@
+ function renderStatus(){const known=state.statusAvailable,connected=known&&!!state.connected;const st=state.vpnStatus||{};const put=(id,v)=>{const el=$(id);if(el)el.textContent=(v===undefined||v===null||v==='')?'—':String(v)};put('statusUptime',known?(st.uptime||st.uptimeText||st.uptime_seconds):'—');put('statusLocalIp',known?(st.localIP||st.localIp||st.local_ip):'—');put('statusRemoteIp',known?(st.remoteIP||st.remoteIp||st.remote_ip):'—');put('statusDns',known?(Array.isArray(st.dns)?st.dns.join(', '):(st.dns||st.dnsServers)):'—');put('statusMode',state.settings?.authMode||st.mode);put('statusObfs',state.settings?.obfs||st.obfs);put('statusHash',state.selected?.hashes||st.hash||st.currentHash);const uptime=st.uptimeText||st.uptime||st.uptime_seconds;const seconds=Number(uptime);const clock=Number.isFinite(seconds)&&seconds>=0?new Date(seconds*1000).toISOString().slice(11,19):String(uptime||'00:00:00');$('connMessage').textContent=known?clock:'00:00:00';if(connected)captchaArmed=false;$('power').setAttribute('aria-pressed',String(connected));$('power').setAttribute('aria-label',!known?'Статус подключения недоступен':(connected?'Отключить':'Подключить'));$('connState').textContent=!known?'Статус недоступен':(connected?'Подключено':'Отключено');$('connState').style.color=connected?'var(--green)':(!known?'var(--amber)':'var(--muted)');$('power').classList.toggle('on',connected);$('power').disabled=state.deploying||!known;$('workerCount').textContent=state.settings?.workers??'—';$('vkBadge').textContent=state.vk?.hasToken?'Токен есть':'Нет токена';}
+ function fillSettings(){const s=state.settings||{};const set=(id,v)=>{if($(id))$(id).value=v??''};set('autoApiWorkers',Math.max(9,Math.min(27,Number(s.autoApiWorkers)||9)));$('autoApiWorkersValue').textContent=$('autoApiWorkers').value;set('workers',Math.max(9,Math.min(127,Number(s.workers)||9)));$('workersValue').textContent=$('workers').value;set('vkHashes',(state.selected&&state.selected.id)?(state.selected.hashes||''):(s.vkHashes||''));$('vkHashes').readOnly=!!(state.selected&&state.selected.id);$('hashHelp').textContent=($('vkHashes').readOnly?'Hash берётся из выбранного профиля. Чтобы изменить его, обновите ссылку подключения.':'Без профиля: укажите до 6 hash через запятую, пробел или с новой строки.');set('obfs',s.obfs||'video');set('fingerprint',s.fingerprint||'firefox');set('turnTransport',s.turnTransport||'udp');set('captchaMode',s.captchaMode||'auto');set('vkAuthMode',s.vkAuthMode||'vkcalls');set('clientIds',s.clientIds||'8202606,6287487');set('directDomains',s.directDomains||'');set('directIPs',s.directIPs||'');if($('directCount'))$('directCount').textContent='Распознано: '+['directDomains','directIPs'].reduce((sum,key)=>sum+$(key).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).length,0);$('allowHashRedistribution').checked=!!s.allowHashRedistribution;$('validateVkHashes').checked=!!s.validateVkHashes;set('authMode',s.authMode||'manual');state.settingsLoaded=true;applyAuthModeView();}
+ function captchaIsActionable(c){if(!c||!c.pending||!['manual','selected'].includes(String(c.mode||'').toLowerCase())||!c.sessionToken||!c.redirectUri)return false;try{const u=new URL(c.redirectUri);const exp=Number(u.searchParams.get('expired_at'));return Number.isFinite(exp)&&exp>Date.now()/1000}catch(_){return false}}
+-function renderVK(){const v=state.vk||{};$('vkDot').className='dot '+(v.hasToken?'ok':(v.fetching?'':'bad'));$('vkState').textContent=v.hasToken?'VK токен сохранён':(v.fetching?'Получение токена… '+(v.progress||0)+'%':'Нет активного токена');$('vkDetails').textContent=v.hasToken?'Токен сохранён локально; действительность в VK ещё не подтверждена.':'Вход откроется в защищённом окне панели.';$('vkLogin').disabled=false;$('vkLogin').textContent='Авторизация';const c=state.captcha||{};const actionable=captchaArmed&&captchaIsActionable(c);const modalVisible=actionable&&captchaDismissedSession!==c.sessionToken;$('captchaStatus').textContent=actionable?'VK требует ручного подтверждения CAPTCHA. Автоматические попытки завершены.':'Активного запроса ручной CAPTCHA нет.';$('captchaInline').classList.toggle('hidden',!actionable);if(actionable){if(modalVisible)$('captchaOverlay').classList.remove('hidden');else $('captchaOverlay').classList.add('hidden');$('captchaModalText').textContent='Автоматические попытки завершены. Откройте страницу проверки VK и завершите CAPTCHA.';captchaLastSession=c.sessionToken;}else{$('captchaOverlay').classList.add('hidden');captchaLastSession='';}}
++function renderVK(){const v=state.vk||{};$('vkDot').className='dot '+(v.hasToken?'ok':(v.fetching?'':'bad'));$('vkState').textContent=v.hasToken?'VK токен сохранён':(v.fetching?'Получение токена… '+(v.progress||0)+'%':'Нет активного токена');$('vkDetails').textContent=v.hasToken?'Токен сохранён локально; действительность в VK ещё не подтверждена.':'Вход откроется в защищённом окне панели.';const c=state.captcha||{};const actionable=captchaArmed&&captchaIsActionable(c);const modalVisible=actionable&&captchaDismissedSession!==c.sessionToken;$('captchaStatus').textContent=actionable?'VK требует ручного подтверждения CAPTCHA. Автоматические попытки завершены.':'Активного запроса ручной CAPTCHA нет.';$('captchaInline').classList.toggle('hidden',!actionable);if(actionable){if(modalVisible)$('captchaOverlay').classList.remove('hidden');else $('captchaOverlay').classList.add('hidden');$('captchaModalText').textContent='Автоматические попытки завершены. Откройте страницу проверки VK и завершите CAPTCHA.';captchaLastSession=c.sessionToken;}else{$('captchaOverlay').classList.add('hidden');captchaLastSession='';}}
+ async function refreshAll(force=false){if(refreshBusy)return;refreshBusy=true;try{const jobs={health:req("/health/status"),configs:req('/configs'),selected:req('/configs/selected'),tunnelAuth:req('/tunnel/auth'),status:req('/vpn/status'),vk:req('/vk/state'),manualVk:req('/vk/manual/state'),vkAccounts:req('/vk/browser/accounts'),captcha:req('/captcha/state'),deployStatus:req('/deploy/status'),deployLog:req('/deploy/log'),version:req('/version')};if(!state.settingsLoaded||force)jobs.settings=req('/settings');if($('page-logs').classList.contains('active')&&state.logsActive)jobs.logs=req('/logs');const names=Object.keys(jobs),results=await Promise.allSettled(Object.values(jobs)),data={},failed=[],errors={};results.forEach((r,i)=>{if(r.status==='fulfilled')data[names[i]]=r.value;else{failed.push(names[i]);errors[names[i]]=r.reason;}});if(typeof data.deployStatus?.log==='string'){data.deployLog=data.deployStatus.log;const i=failed.indexOf('deployLog');if(i>=0)failed.splice(i,1)}else if(!('deployStatus'in data)&&state.deployLog)delete data.deployLog;if('configs'in data)state.configs=Array.isArray(data.configs)?data.configs:[];if('tunnelAuth'in data)state.tunnelAuth=data.tunnelAuth||{configured:false};if('selected'in data)state.selected=data.selected;if('settings'in data){state.settings=data.settings}if('selected'in data||'settings'in data){if(!state.settingsLoaded||force||'selected'in data)fillSettings()}if('status'in data){state.vpnStatus=data.status||{};state.connected=!!data.status.connected;state.statusAvailable=true;}else state.statusAvailable=false;if('vk'in data)state.vk=data.vk;if('manualVk'in data){state.manualVk=data.manualVk;renderManual()}if('captcha'in data)state.captcha=data.captcha;if('deployStatus'in data){state.deploying=!!data.deployStatus.deploying;state.deployResult=String(data.deployStatus.result||'idle');state.deployAction=String(data.deployStatus.action||'');state.deployVerificationReason=deployVerificationReason(data.deployStatus.verificationReason);state.deployMode=['install','inventory-only'].includes(data.deployStatus.mode)?data.deployStatus.mode:'unavailable';state.deployStatusAvailable=true;state.deployStatusError=null;state.deployReason=typeof data.deployStatus.reason==='string'?data.deployStatus.reason:'';}else{state.deployStatusAvailable=false;state.deployMode='unavailable';state.deployReason='';state.deployStatusError=errors.deployStatus?.status??null;}if('deployLog'in data){state.deployLog=typeof data.deployLog==='string'?data.deployLog:JSON.stringify(data.deployLog);state.deployLogAvailable=true;}else state.deployLogAvailable=false;if('logs'in data)state.logs=Array.isArray(data.logs)?data.logs:[];if('version'in data)state.version=data.version;renderCoreHealth(data.health||null);renderProfiles();renderTunnelAuth();renderStatus();renderVK();if(!vkAccountSwitching){const next=data.vkAccounts?.active;if(vkAccounts&&next&&vkAccounts.active!==next){$('manualTokenInput').value='';$('vkTokenInput').value='';}vkAccounts=next?data.vkAccounts:null;}renderVkAccounts();renderDeploy();renderLogs();$('backendVersion').textContent=state.version.backend?`${state.version.backend} · UI ${state.version.ui||'—'}`:'API недоступен';$('coreBuildCommit').textContent=/^[a-f0-9]{40}$/.test(String(state.version.commit||''))?state.version.commit.slice(0,12):'Неизвестно';$('apiStatus').textContent=!('version'in data)?'API ошибка':(failed.length?'API частично · '+failed.length:'API онлайн');$('apiStatus').className='badge '+(!('version'in data)?'err':(failed.length?'warn':'ok'));$('apiStatus').title=failed.length?'Нет ответа от: '+failed.join(', '):'Все проверенные API-маршруты отвечают';}finally{refreshBusy=false}}
+ let coreHealthProbeBusy=false;
+ const CORE_HEALTH_ISSUES={NETWORK_SUSPECT:'Подозрение на сетевой сбой',TUN_LOST:'Потерян TUN',CALL_UNAVAILABLE:'Звонок недоступен',ERROR:'Ошибка клиента',SERVER_RESTART:'Перезапуск сервера',ACTIVE_ZERO:'Нет активных соединений'};
+@@ -1983,9 +1981,9 @@
+ }
+ async function closeVkBrowser(){
+  const id=vkSession;vkSession=null;clearTimeout(vkPoll);vkDisconnect();clearVkManualResult();
+- $('vkBrowserOverlay').classList.add('hidden');$('vkLogin').setAttribute('aria-expanded','false');$('manualVkLogin').setAttribute('aria-expanded','false');$('vkGetToken').setAttribute('aria-expanded','false');$('manualVkGetToken').setAttribute('aria-expanded','false');
++ $('vkBrowserOverlay').classList.add('hidden');syncVkCardDisclosure();
+  if(id)try{await req('/vk/browser/close?id='+encodeURIComponent(id),'POST')}catch(_){toast('Закрытие не подтверждено. Сеанс автоматически завершится при потере связи.',true)}
+- vkPreviousFocus?.focus();
++ if(vkPreviousFocus?.isConnected)vkPreviousFocus.focus();else vkCardButton(vkLoginAccount,vkLoginAction)?.focus();
+ }
+ async function pollVkBrowser(){
+  const id=vkSession;if(!id)return;
+@@ -2031,7 +2029,7 @@
+ }
+ async function beginVkBrowserLogin(source="autoVk",action="login",slot=vkActiveSlot()){
+  if(vkOpening||vkSession)return;clearVkManualResult();vkOpening=true;vkLoginSource=source==="manual"?"manual":"autoVk";vkLoginAction=action==="token"?"token":"login";vkLoginAccount=slot;vkPreviousFocus=document.activeElement;
+- $('vkBrowserOverlay').classList.remove('hidden');$(vkLoginAction==='token'?(vkLoginSource==='manual'?'manualVkGetToken':'vkGetToken'):(vkLoginSource==='manual'?'manualVkLogin':'vkLogin')).setAttribute('aria-expanded','true');$('vkRemoteTitle').textContent=(vkLoginAction==='token'?'Получение токена VK':'Авторизация VK')+' · Аккаунт '+vkLoginAccount;$('vkRetry').classList.add('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true;$('vkRemoteClose').focus();vkMessage('Запуск браузера…',true);
++ $('vkBrowserOverlay').classList.remove('hidden');syncVkCardDisclosure();$('vkRemoteTitle').textContent=(vkLoginAction==='token'?'Получение токена VK':'Авторизация VK')+' · Аккаунт '+vkLoginAccount;$('vkRetry').classList.add('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true;$('vkRemoteClose').focus();vkMessage('Запуск браузера…',true);
+  try{const s=await req(vkAccountPath('/vk/browser/start?source='+encodeURIComponent(vkLoginSource)+'&action='+encodeURIComponent(vkLoginAction),vkLoginAccount),'POST');if($('vkBrowserOverlay').classList.contains('hidden')){await req('/vk/browser/close?id='+encodeURIComponent(s.id),'POST');return}vkSession=s.id;await pollVkBrowser()}catch(e){vkMessage(e.message||'Не удалось запустить браузер. Повторите вход.');$('vkRetry').classList.remove('hidden')}finally{vkOpening=false}
+ }
+ async function clearVkProfile(source){
+@@ -2040,10 +2038,6 @@
+ }
+ $('vkClearProfile').addEventListener('click',()=>clearVkProfile('autoVk'));
+ $('manualClearProfile').addEventListener('click',()=>clearVkProfile('manual'));
+-$('vkLogin').addEventListener('click',()=>beginVkBrowserLogin('autoVk'));
+-$('manualVkLogin').addEventListener('click',()=>beginVkBrowserLogin('manual','login'));
+-$('vkGetToken').addEventListener('click',()=>beginVkBrowserLogin('autoVk','token'));
+-$('manualVkGetToken').addEventListener('click',()=>beginVkBrowserLogin('manual','token'));
+ $('vkManualReveal').addEventListener('click',async()=>{
+  const id=vkSession;if(!id||vkLoginAction!=='token')return;
+  const b=$('vkManualReveal');b.disabled=true;
+@@ -2096,6 +2090,19 @@
+ const MANUAL_LOCAL={absent:'не импортирован',stored:'сохранён, формат корректен (действительность не проверена)',expired:'срок действия истёк',unreadable:'файл токена недоступен'};
+ const MANUAL_ONLINE={not_checked:'не выполнялась (не требуется)',valid:'подтверждён VK',invalid:'отклонён VK',no_permission:'нет разрешения',error:'ошибка проверки',stale:'проверка устарела'};
+ let vkAccounts=null,vkAccountsSignature='',vkAccountSwitching=false;
++function vkCardButton(slot,action){return $('vkAccountCards').querySelector('[data-vk-account-slot="'+slot+'"][data-vk-account-action="'+action+'"]')}
++function syncVkCardDisclosure(){
++ const open=!$('vkBrowserOverlay').classList.contains('hidden');
++ $('vkAccountCards').querySelectorAll('[aria-controls="vkBrowserOverlay"]').forEach(b=>b.setAttribute('aria-expanded',
++  String(open&&Number(b.dataset.vkAccountSlot)===vkLoginAccount&&b.dataset.vkAccountAction===vkLoginAction)));
++}
++function openVkTokenImport(source){
++ const manual=source==='manual';
++ if(!manual)showVkImport(true);
++ const input=$(manual?'manualTokenInput':'vkTokenInput');
++ input.focus();
++ toast('Для получения через браузер нужно приложение VK с разрешённым доступом. Если у вас уже есть собственный токен, вставьте его сюда.');
++}
+ function vkActiveSlot(){return vkAccounts?.active===2?2:1}
+ function vkAccountPath(path,slot=vkActiveSlot()){return path+(path.includes('?')?'&':'?')+'account='+encodeURIComponent(slot)}
+ function renderVkAccounts(){
+@@ -2106,7 +2113,7 @@
+  if(signature===vkAccountsSignature)return;
+  vkAccountsSignature=signature;
+  const profileKey=source==='manual'?'manualProfile':'autoProfile';
+- note.textContent='Профиль хранится на панели. Наличие профиля не подтверждает вход в VK.'+(v.tokenAction?'':' Получение токена через браузер пока недоступно; ручной импорт остаётся доступен.');
++ note.textContent='Профиль хранится на панели. Наличие профиля не подтверждает вход в VK.'+(v.tokenAction?'':' Без разрешённого приложения «Получить токен» откроет ручной импорт.');
+  const make=(slot,account)=>{
+   const card=document.createElement('article');card.className='vk-account';card.dataset.active=String(v.active===slot);
+   const title=document.createElement('b');title.textContent='Аккаунт '+slot;
+@@ -2115,19 +2122,25 @@
+   const actions=document.createElement('div');actions.className='vk-account-options';
+   const button=(label,action,disabled=false)=>{
+    const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent=label;b.dataset.vkAccountAction=action;b.dataset.vkAccountSlot=String(slot);b.disabled=disabled||vkAccountSwitching;
+-   if(action==='token'&&!v.tokenAction)b.title='Нужно разрешённое приложение VK. Можно импортировать свой токен вручную.';
++   if(action==='login'||(action==='token'&&v.tokenAction)){
++    b.setAttribute('aria-controls','vkBrowserOverlay');b.setAttribute('aria-expanded','false');
++   }else if(action==='token'){
++    b.setAttribute('aria-controls',source==='manual'?'manualTokenBlock':'vkImportPanel');
++    b.title='Открыть ручной импорт. Получение через браузер требует приложения VK с разрешённым доступом.';
++   }
+    actions.append(b);
+   };
+   if(!account){button('Добавить аккаунт','add',state.connected)}
+-  else if(v.active===slot){button('Открыть VK','login');button('Получить токен','token',!v.tokenAction)}
++  else if(v.active===slot){button('Открыть VK','login');button('Получить токен','token')}
+   else{button('Выбрать аккаунт','select',state.connected)}
+   card.append(title,status,actions);return card;
+  };
+- root.replaceChildren(...[1,2].map(n=>make(n,v.accounts?.find(a=>a.slot===n))));
++ root.replaceChildren(...[1,2].map(n=>make(n,v.accounts?.find(a=>a.slot===n))));syncVkCardDisclosure();
+ }
+ $('vkAccountCards').addEventListener('click',async e=>{
+  const button=e.target.closest('button[data-vk-account-action]');if(!button||button.disabled||vkAccountSwitching)return;
+  const action=button.dataset.vkAccountAction, slot=Number(button.dataset.vkAccountSlot), source=$('authMode').value==='autoVk'?'autoVk':'manual';
++ if(action==='token'&&!vkAccounts?.tokenAction){openVkTokenImport(source);return}
+  if(action==='login'||action==='token'){await beginVkBrowserLogin(source,action,slot);return}
+  if($('manualTokenInput').value.trim()||$('vkTokenInput').value.trim()){toast('Сохраните или очистите введённый токен перед сменой аккаунта.',true);return}
+  vkAccountSwitching=true;renderVkAccounts();

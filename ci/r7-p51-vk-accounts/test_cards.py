@@ -37,13 +37,34 @@ for width in (360, 390, 1280):
         cards = page.locator("#vkAccountCards .vk-account")
         cards.nth(1).get_by_text("Добавить аккаунт").wait_for()
         assert "Профиль сохранён" in cards.nth(0).inner_text()
-        assert cards.nth(0).get_by_text("Получить токен").is_disabled()
-        cards.nth(1).get_by_text("Добавить аккаунт").click()
+        assert page.locator("#vkLogin,#manualVkLogin,#vkGetToken,#manualVkGetToken").count()==0
+        get_token=cards.nth(0).get_by_text("Получить токен")
+        assert get_token.is_enabled()
+        get_token.click()
+        assert page.locator("#manualTokenInput").evaluate("e => e === document.activeElement")
+        assert not calls and not page.locator("#vkBrowserOverlay").is_visible()
+        page.locator("#authMode").select_option("autoVk")
+        get_token.click()
+        assert page.locator("#vkTokenInput").is_visible()
+        assert page.locator("#vkTokenInput").evaluate("e => e === document.activeElement")
+        assert not calls
+        page.locator("#authMode").select_option("manual")
+        with page.expect_response(lambda r: "/vk/browser/start?" in r.url):
+            cards.nth(1).get_by_text("Добавить аккаунт").click()
         page.wait_for_function("document.getElementById('vkRemoteTitle').textContent.includes('Аккаунт 2')")
         assert calls == [{"source": ["manual"], "action": ["login"], "account": ["2"]}], calls
         page.locator("#vkRemoteClose").click()
         cards.nth(0).get_by_text("Выбрать аккаунт").click()
         page.wait_for_function("document.querySelector('.vk-account').dataset.active==='true'")
+        fixture["tokenAction"]=True
+        page.wait_for_function("document.querySelector('[data-vk-account-action=token]').getAttribute('aria-controls')==='vkBrowserOverlay'")
+        with page.expect_response(lambda r: "/vk/browser/start?" in r.url):
+            get_token.click()
+        page.wait_for_function("document.getElementById('vkRemoteTitle').textContent.includes('Получение токена VK · Аккаунт 1')")
+        assert calls[-1]=={"source":["manual"],"action":["token"],"account":["1"]},calls
+        assert get_token.get_attribute("aria-expanded")=="true"
+        page.locator("#vkRemoteClose").click()
+        assert get_token.get_attribute("aria-expanded")=="false"
         for theme in ("light", "dark"):
             page.evaluate("t=>document.documentElement.dataset.theme=t",theme)
             bounds = [cards.nth(i).bounding_box() for i in range(2)]

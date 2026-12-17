@@ -31,3 +31,9 @@ installer helper for rollback and purge because it recognizes all four profiles.
 Data-restoring rollback restores the selected private snapshot, including
 absence of slot 2 in pre-upgrade snapshots. Uninstall with retained data keeps
 both accounts; purge removes the active files but keeps protected local backups.
+
+The account cards are the only authorization / token entry points. “Get
+token” opens browser OAuth only when the server confirms the existing
+approval; otherwise it opens/focuses the existing token import for the
+active mode and explains the prerequisite. This UI change does not enable
+provider access, change the scope or replace saved tokens.

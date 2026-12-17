@@ -13,6 +13,7 @@ def route(r):
     path=r.request.url.split('?',1)[0].split('csqtt-vk.test',1)[1]
     if path=='/':return r.fulfill(status=200,content_type='text/html; charset=utf-8',body=html)
     if path.endswith('/rfb.js'):return r.fulfill(status=200,content_type='application/javascript',body=rfb)
+    if path.endswith('/vk/browser/accounts'):return r.fulfill(json={'active':1,'second':False,'tokenAction':False,'accounts':[{'slot':1}]})
     if path.endswith('/vk/browser/start'):return r.fulfill(json={'id':'fixture'})
     if path.endswith('/vk/browser/status'):return r.fulfill(json={'state':'ready','action':'login','message':'Готово'})
     return r.fulfill(json={})
@@ -42,7 +43,7 @@ with sync_playwright() as pw:
         page.locator('#manualTokenBlock').evaluate("e=>e.classList.remove('hidden')")
         assert_grid(page,'#page-settings .manual-actions',5)
         assert_grid(page,'#page-settings .tunnel-session-actions',6)
-        page.locator('#manualVkLogin').click()
+        page.locator('#vkAccountCards button[data-vk-account-action=login]').click()
         page.locator('#vkRemoteScreen>div>canvas').wait_for()
         page.wait_for_timeout(200)
         page.locator('#vkPaste').wait_for()
