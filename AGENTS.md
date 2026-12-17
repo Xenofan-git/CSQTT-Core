@@ -300,3 +300,6 @@ coverage on the card entry point.
 
 ## 2026-12-18 — Auto VK readiness clarification
 - Rechecked the recorded R7-P51 baseline: persistent WebKit profiles, account isolation and separate token stores exist. Prior T6 inspection confirms authorized Client ID, redirect URI, scope/approved scope and Calls approval configuration absent. Auto API intentionally disabled; real authorized token issuance, Calls and TURN not verified. Client ID alone does not establish entitlement or successful tunnel; keep Manual mode and existing gates unchanged. No implementation or deployment changes.
+
+## 2026-12-18 — Proposed Auto VK configuration-ready milestone
+- Owner asked whether Auto VK can be completed in advance of registering an application. Proposed a configurable authorized OAuth flow and panel Client ID/redirect configuration, per-account token lifecycle, provider-supported refresh where applicable, error handling and synthetic end-to-end testing. Actual app registration, provider permissions, token issuance and authorized Calls/TURN/SOCKS5 validation remain external acceptance gates; do not promise that inserting Client ID alone establishes transport. Existing Auto API freeze and Manual path unchanged pending implementation decision. No code or T6 changes.
