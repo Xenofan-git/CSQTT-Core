@@ -297,3 +297,6 @@ coverage on the card entry point.
 
 ## 2026-12-18 — LaLune 1.1.6 upstream review
 - Compared Endlad2/LaLune tags 1.1.5...1.1.6: one commit 06e3ff8, 26 files. Actual non-version edits: Android Gradle Maven mirror for buildscript dependency resolution and corrected OpenWRT ToTS source archive checksum (same pinned commit). No VK browser/token, calls/transport or functional UI changes in this tag diff. No changes to CSQTT Core implementation or T6; no runtime validation performed.
+
+## 2026-12-18 — Auto VK readiness clarification
+- Rechecked the recorded R7-P51 baseline: persistent WebKit profiles, account isolation and separate token stores exist. Prior T6 inspection confirms authorized Client ID, redirect URI, scope/approved scope and Calls approval configuration absent. Auto API intentionally disabled; real authorized token issuance, Calls and TURN not verified. Client ID alone does not establish entitlement or successful tunnel; keep Manual mode and existing gates unchanged. No implementation or deployment changes.
