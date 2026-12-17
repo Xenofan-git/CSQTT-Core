@@ -35,6 +35,7 @@ type vkAutoCredential struct {
 	Expires      time.Time `json:"expires"`
 	RefreshToken string    `json:"refreshToken,omitempty"`
 	DeviceID     string    `json:"deviceId,omitempty"`
+	UserID       int64     `json:"userId"`
 }
 type vkAutoState struct {
 	vkAutoSettings
@@ -336,7 +337,7 @@ func (m *vkBrowserManager) newVKAutoFlow(slot int) (*vkidoauth.Manager, string, 
 }
 
 func (m *vkBrowserManager) saveVKAutoResult(ctx context.Context, s *vkBrowserSession, result vkidoauth.Result) bool {
-	if result.ExpiresIn <= 0 || result.ExpiresIn > 365*24*3600 || len(result.AccessToken) < 20 || len(result.AccessToken) > 4096 || strings.ContainsAny(result.AccessToken, " \r\n\t") {
+	if result.UserID <= 0 || result.ExpiresIn <= 0 || result.ExpiresIn > 365*24*3600 || len(result.AccessToken) < 20 || len(result.AccessToken) > 4096 || strings.ContainsAny(result.AccessToken, " \r\n\t") {
 		return false
 	}
 	m.mu.Lock()
@@ -355,7 +356,10 @@ func (m *vkBrowserManager) saveVKAutoResult(ctx context.Context, s *vkBrowserSes
 	if st.Accounts == nil {
 		st.Accounts = make(map[int]vkAutoCredential)
 	}
-	st.Accounts[slot] = vkAutoCredential{Value: result.AccessToken, Expires: time.Now().Add(time.Duration(result.ExpiresIn) * time.Second), RefreshToken: result.RefreshToken, DeviceID: result.DeviceID}
+	if old, exists := st.Accounts[slot]; exists && old.UserID != result.UserID {
+		return false
+	}
+	st.Accounts[slot] = vkAutoCredential{Value: result.AccessToken, Expires: time.Now().Add(time.Duration(result.ExpiresIn) * time.Second), RefreshToken: result.RefreshToken, DeviceID: result.DeviceID, UserID: result.UserID}
 	if e = m.writeVKAuto(st); e != nil {
 		return false
 	}
@@ -440,7 +444,7 @@ func (m *vkBrowserManager) handleVKAutoRefresh(w http.ResponseWriter, r *http.Re
 	m.autoRefreshing = false
 	current, e2 := m.readVKAuto()
 	nextSlot, e3 := m.accountSlot([]string{strconv.Itoa(slot)})
-	if e != nil || e2 != nil || e3 != nil || nextSlot != slot || !m.ownerValid(owner) || ctx.Err() != nil || current.vkAutoSettings != st.vkAutoSettings || current.Accounts[slot] != old ||
+	if e != nil || e2 != nil || e3 != nil || nextSlot != slot || !m.ownerValid(owner) || ctx.Err() != nil || current.vkAutoSettings != st.vkAutoSettings || current.Accounts[slot] != old || result.UserID <= 0 || result.UserID != old.UserID ||
 		result.ExpiresIn <= 0 || result.ExpiresIn > 365*24*3600 || len(result.AccessToken) < 20 || len(result.AccessToken) > 4096 || strings.ContainsAny(result.AccessToken, " \r\n\t") {
 		fail(409, "Обновление VK не подтверждено. Прежние данные сохранены.")
 		return
@@ -450,7 +454,7 @@ func (m *vkBrowserManager) handleVKAutoRefresh(w http.ResponseWriter, r *http.Re
 	if refresh == "" {
 		refresh = old.RefreshToken
 	}
-	current.Accounts[slot] = vkAutoCredential{Value: result.AccessToken, Expires: time.Now().Add(time.Duration(result.ExpiresIn) * time.Second), RefreshToken: refresh, DeviceID: old.DeviceID}
+	current.Accounts[slot] = vkAutoCredential{Value: result.AccessToken, Expires: time.Now().Add(time.Duration(result.ExpiresIn) * time.Second), RefreshToken: refresh, DeviceID: old.DeviceID, UserID: old.UserID}
 	if e = m.writeVKAuto(current); e != nil {
 		fail(503, e.Error())
 		return

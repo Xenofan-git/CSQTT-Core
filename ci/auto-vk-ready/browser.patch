@@ -130,18 +130,19 @@
  				if s.Action != "token" {
  					// Login never exchanges a code, whatever the page returns.
  					finish("error", "В режиме входа токен не запрашивается. Существующий токен сохранён.")
-@@ -600,6 +649,10 @@
+@@ -600,6 +649,11 @@
  	}()
  	defer input.Close()
  	spec := m.browserSpec(authURL)
 +	if s.autoFlow != nil {
 +		spec["authorize_url"] = authURL
 +		spec["redirect_uri"] = s.autoRedirect
++		spec["provider_only"] = "yes"
 +	}
  	if s.Action == "token" {
  		spec["start_authorization"] = "yes"
  	}
-@@ -847,10 +900,18 @@
+@@ -847,10 +901,18 @@
  			if action == "" {
  				action = "login"
  			}
@@ -161,7 +162,7 @@
  			state, err := m.beginForAction(owner, source, action, r.URL.Query().Get("account"))
  			if err != nil {
  				w.WriteHeader(409)
-@@ -957,6 +1018,13 @@
+@@ -957,6 +1019,13 @@
  	}
  	m := newVKBrowserManager(sharedPanelAuth, app.core.SaveVKTokenInput)
  	m.core = app.core
@@ -175,7 +176,7 @@
  	m.tunnelBusy = func() bool {
  		if app.runner == nil {
  			return false
-@@ -1022,6 +1090,10 @@
+@@ -1022,6 +1091,10 @@
  // cannot race an import/delete or replace a token written by that operation.
  func (m *vkBrowserManager) manualTokenAccess() (func(), bool) {
  	m.mu.Lock()
@@ -203,3 +204,33 @@
  			var st vkBrowserState
  			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &st) != nil || st.Action != "token" || st.Source != source {
  				t.Fatalf("token start: %d %s", w.Code, w.Body.String())
+--- a/controller/vk-browser-runtime.py
++++ b/controller/vk-browser-runtime.py
+@@ -205,6 +205,17 @@
+     except (ValueError, TypeError):
+         return False
+ 
++def allowed_auto_oauth_navigation(uri):
++    if uri == "about:blank":
++        return True
++    try:
++        u = urlsplit(uri)
++        return (u.scheme == "https" and u.hostname in {
++            "id.vk.com", "id.vk.ru", "vk.com", "vk.ru", "login.vk.com", "login.vk.ru"
++        } and u.username is None and u.password is None and u.port in (None, 443))
++    except (ValueError, TypeError):
++        return False
++
+ def main():
+     os.umask(0o077)
+     spec = json.loads(sys.stdin.buffer.readline(32769))
+@@ -334,7 +345,8 @@
+                     else:
+                         emit("callback", query=u.query)
+                 return True
+-            if not allowed_navigation(uri):
++            if not allowed_navigation(uri) or (
++                    spec.get("provider_only") == "yes" and not allowed_auto_oauth_navigation(uri)):
+                 decision.ignore()
+                 return True
+             if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION and not ordinary_login:

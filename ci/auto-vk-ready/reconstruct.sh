@@ -9,3 +9,5 @@ bash ci/r7-p51-vk-accounts/reconstruct.sh
  cp -R ../ci/auto-vk-ready/overlay/. controller/
 )
 python3 ci/auto-vk-ready/ui.py candidate/controller/frontend/index.html
+
+python3 ci/auto-vk-ready/test_navigation.py candidate/controller/vk-browser-runtime.py

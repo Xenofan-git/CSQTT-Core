@@ -43,6 +43,7 @@ jobs:
           sha256sum -c SHA256SUMS
           tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -cf - csqtt-core-headless-linux-arm64 CSQTT-Core-Auto-VK-source.tar.gz README-RU.md SHA256SUMS | gzip -n > csqtt-auto-vk-arm64-candidate.tar.gz
           sha256sum csqtt-auto-vk-arm64-candidate.tar.gz > ARCHIVE-SHA256SUMS
+          cat SHA256SUMS ARCHIVE-SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:

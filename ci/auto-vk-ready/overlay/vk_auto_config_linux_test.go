@@ -112,7 +112,7 @@ func TestVKAutoBrowserFixtureIsolationAndCancellation(t *testing.T) {
 			if o != owner || q.Get("code") != "synthetic-code" {
 				t.Error("callback not owner-bound")
 			}
-			return vkidoauth.Result{AccessToken: strings.Repeat(string(rune('a'+slot)), 24), ExpiresIn: 3600, RefreshToken: "fixture-refresh", DeviceID: "fixture-device"}, nil
+			return vkidoauth.Result{AccessToken: strings.Repeat(string(rune('a'+slot)), 24), ExpiresIn: 3600, RefreshToken: "fixture-refresh", DeviceID: "fixture-device", UserID: int64(100 + slot)}, nil
 		}
 		if _, e := m.beginForAction(owner, "autoVk", "auto-authorize"); e != nil {
 			t.Fatal(e)
@@ -131,6 +131,17 @@ func TestVKAutoBrowserFixtureIsolationAndCancellation(t *testing.T) {
 		t.Fatal("public status unsafe")
 	}
 	m.autoComplete = func(context.Context, *vkidoauth.Manager, string, url.Values) (vkidoauth.Result, error) {
+		return vkidoauth.Result{AccessToken: "fixture-mismatched-identity", ExpiresIn: 3600, UserID: 999}, nil
+	}
+	if _, e := m.beginForAction(owner, "autoVk", "auto-authorize"); e != nil {
+		t.Fatal(e)
+	}
+	<-m.active.done
+	check, e := m.readVKAuto()
+	if e != nil || m.active.State != "error" || check.Accounts[2] != st.Accounts[2] {
+		t.Fatal("mismatched provider identity changed slot")
+	}
+	m.autoComplete = func(context.Context, *vkidoauth.Manager, string, url.Values) (vkidoauth.Result, error) {
 		return vkidoauth.Result{}, errors.New("secret-like provider details")
 	}
 	if _, e = m.beginForAction(owner, "autoVk", "auto-authorize"); e != nil {
@@ -145,7 +156,7 @@ func TestVKAutoBrowserFixtureIsolationAndCancellation(t *testing.T) {
 	m.autoComplete = func(ctx context.Context, _ *vkidoauth.Manager, _ string, _ url.Values) (vkidoauth.Result, error) {
 		close(started)
 		<-ctx.Done()
-		return vkidoauth.Result{AccessToken: "fixture-replacement-token", ExpiresIn: 1800}, nil
+		return vkidoauth.Result{AccessToken: "fixture-replacement-token", ExpiresIn: 1800, UserID: 102}, nil
 	}
 	b, e := m.beginForAction(owner, "autoVk", "auto-authorize")
 	if e != nil {
@@ -171,7 +182,7 @@ func TestVKAutoBrowserFixtureIsolationAndCancellation(t *testing.T) {
 func TestVKAutoRefreshAndLocalRemoval(t *testing.T) {
 	m, owner := browserFixture(t)
 	m.autoDir = filepath.Join(t.TempDir(), "state")
-	initial := vkAutoCredential{Value: "fixture-previous-access-token", RefreshToken: "fixture-previous-refresh", DeviceID: "fixture-device", Expires: time.Now().Add(-time.Hour)}
+	initial := vkAutoCredential{Value: "fixture-previous-access-token", RefreshToken: "fixture-previous-refresh", DeviceID: "fixture-device", Expires: time.Now().Add(-time.Hour), UserID: 101}
 	if e := m.writeVKAuto(vkAutoState{vkAutoSettings: vkAutoSettings{ClientID: "123456", Origin: "https://panel.test"}, Accounts: map[int]vkAutoCredential{1: initial, 2: initial}}); e != nil {
 		t.Fatal(e)
 	}
@@ -189,7 +200,7 @@ func TestVKAutoRefreshAndLocalRemoval(t *testing.T) {
 		if refresh != initial.RefreshToken || device != initial.DeviceID {
 			t.Error("wrong account refresh")
 		}
-		return vkidoauth.Result{AccessToken: "fixture-rotated-access-token", ExpiresIn: 3600, RefreshToken: "fixture-rotated-refresh"}, nil
+		return vkidoauth.Result{AccessToken: "fixture-rotated-access-token", ExpiresIn: 3600, RefreshToken: "fixture-rotated-refresh", UserID: 101}, nil
 	}
 	if w := call(m.handleVKAutoRefresh, "/vk/auto-refresh", ""); w.Code != 200 || strings.Contains(w.Body.String(), "fixture-rotated") {
 		t.Fatal(w.Code)

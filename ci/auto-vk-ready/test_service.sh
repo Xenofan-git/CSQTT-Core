@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run only inside a dedicated network namespace, with no egress.
 set -euo pipefail
+trap 'printf "ARM64 smoke assertion failed on line %s\n" "$LINENO" >&2' ERR
 binary="$(readlink -f "$1")"
 work="$(mktemp -d)"
 pid=''

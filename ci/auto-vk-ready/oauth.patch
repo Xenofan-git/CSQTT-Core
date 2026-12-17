@@ -1,6 +1,6 @@
 --- a/controller/vkidoauth/oauth.go
 +++ b/controller/vkidoauth/oauth.go
-@@ -38,9 +38,11 @@
+@@ -38,9 +38,12 @@
  	Scope string
  }
  type Result struct {
@@ -10,12 +10,13 @@
 +	AccessToken  string `json:"-"`
 +	RefreshToken string `json:"-"`
 +	DeviceID     string `json:"-"`
++	UserID       int64  `json:"-"`
 +	ExpiresIn    int64
 +	Scope        string
  }
  type flow struct {
  	owner, state, verifier string
-@@ -154,8 +156,30 @@
+@@ -154,8 +157,30 @@
  	// Official VK ID SDK exchanges code in a POST body and the following
  	// parameters in the query. No URL/response body is emitted in errors.
  	q := url.Values{"grant_type": {"authorization_code"}, "redirect_uri": {m.config.RedirectURI}, "client_id": {m.config.ClientID}, "code_verifier": {f.verifier}, "state": {f.state}, "device_id": {device}}
@@ -48,7 +49,7 @@
  	if e != nil {
  		return Result{}, errors.New("cannot prepare authorization exchange")
  	}
-@@ -174,14 +198,17 @@
+@@ -174,14 +199,18 @@
  		return Result{}, errors.New("invalid authorization response")
  	}
  	var r struct {
@@ -63,6 +64,7 @@
 +		RefreshToken string          `json:"refresh_token"`
 +		ExpiresIn    int64           `json:"expires_in"`
 +		Scope        string          `json:"scope"`
++		UserID       int64           `json:"user_id"`
 +		State        string          `json:"state"`
 +		Error        json.RawMessage `json:"error"`
 +	}
@@ -72,5 +74,5 @@
  		return Result{}, errors.New("provider returned no valid authorization result")
  	}
 -	return Result{AccessToken: r.AccessToken, ExpiresIn: r.ExpiresIn, Scope: r.Scope}, nil
-+	return Result{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken, DeviceID: q.Get("device_id"), ExpiresIn: r.ExpiresIn, Scope: r.Scope}, nil
++	return Result{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken, DeviceID: q.Get("device_id"), UserID: r.UserID, ExpiresIn: r.ExpiresIn, Scope: r.Scope}, nil
  }
