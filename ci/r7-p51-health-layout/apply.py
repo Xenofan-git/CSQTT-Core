@@ -39,9 +39,23 @@ css = """/* Desktop dashboard: align health card to the nav and center the power
     min-height:0;
     min-width:0;
     margin-block:0;
+    padding:18px 20px;
     overflow-y:auto;
     overflow-wrap:anywhere;
   }
+  #page-connect #coreHealthCard h2{margin-bottom:10px}
+  #page-connect #coreHealthCard .statusline{margin-bottom:5px}
+  #page-connect #coreHealthCard>.row{
+    display:grid;
+    grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
+    gap:8px;
+    padding-block:1px;
+    font-size:14px;
+    line-height:1.35;
+  }
+  #page-connect #coreHealthCard>.field{margin:10px 0 0;gap:5px}
+  #page-connect #coreHealthCard #healthProbe{min-height:44px;padding:8px 12px}
+  #page-connect #coreHealthCard>.field small{line-height:1.35}
 }
 @media(min-width:1024px) and (max-height:430px){
   #page-connect .connect-hero{display:flex;justify-content:center;min-height:260px;padding-block:12px}

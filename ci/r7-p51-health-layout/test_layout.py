@@ -44,7 +44,8 @@ def assert_aligned(page,w,h):
         assert abs((power['left']+power['right'])/2-(nav['right']+health['left'])/2)<1.1,(w,h,r)
         assert abs((power['top']+power['bottom'])/2-(nav['top']+nav['bottom'])/2)<1.1,(w,h,r)
         assert r['state']['top']>=power['bottom'],(w,h,r)
-    print(f"{w}x{h}: top={r['health']['top']:.1f}, bottom={r['health']['bottom']:.1f}, nav_height={r['nav']['height']:.1f}, card_scroll={r['scrollHeight']>r['clientHeight']}")
+    if w>=1280 and h>=720: assert r["scrollHeight"]<=r["clientHeight"]+1,(w,h,r)
+    print(f"{w}x{h}: top={r['health']['top']:.1f}, bottom={r['health']['bottom']:.1f}, nav_height={r['nav']['height']:.1f}, card_content={r['scrollHeight']}/{r['clientHeight']}, card_scroll={r['scrollHeight']>r['clientHeight']}")
     return r
 with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,args=["--no-sandbox"])
