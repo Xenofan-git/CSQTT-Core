@@ -402,6 +402,15 @@
  function vkMessage(text,busy=false){$('vkRemoteMessage').textContent=text;$('vkRemoteSpinner').classList.toggle('hidden',!busy)}
  function vkDisconnect(){vkResizeFit=null;if(vkStopResize){vkStopResize();vkStopResize=null}if(vkRemote){vkRemote.disconnect();vkRemote=null}$('vkRemoteScreen').replaceChildren();const input=$('vkKeyboardInput');input.value='';input.classList.add('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true}
  function clearVkManualResult(){
+@@ -1979,7 +1991,7 @@
+  const id=vkSession;if(!id)return;
+  try{
+   const s=await req('/vk/browser/status?id='+encodeURIComponent(id));if(vkSession!==id)return;
+-  $('vkRemoteTitle').textContent=s.action==='token'?'Получение токена VK':'Авторизация VK';
++  $('vkRemoteTitle').textContent=(s.action==='token'?'Получение токена VK':'Авторизация VK')+' · Аккаунт '+vkLoginAccount;
+   vkMessage(s.message,s.state==='starting'||s.state==='closing'||(s.state==='ready'&&s.pageLoading));
+   if(s.state==='ready'&&!vkRemote){
+    const {default:RFB}=await import('/api/vk/browser/assets/core/rfb.js');if(vkSession!==id)return;
 @@ -2017,14 +2029,14 @@
    vkPoll=setTimeout(pollVkBrowser,1500);
   }catch(_){if(vkSession===id){vkMessage('Нет связи с браузером. Закройте окно и повторите вход.');$('vkRetry').classList.remove('hidden')}}

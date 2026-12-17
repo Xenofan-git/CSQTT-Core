@@ -1,4 +1,5 @@
 """Render exact panel in Chromium with synthetic account/API/WebKit fixtures."""
+import os
 import pathlib
 import sys
 import urllib.parse
@@ -7,7 +8,8 @@ from playwright.sync_api import sync_playwright
 html = pathlib.Path(sys.argv[1]).read_text()
 for width in (360, 390, 1280):
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
+        executable = os.getenv("CHROMIUM_PATH")
+        browser = pw.chromium.launch(headless=True, **({"executable_path": executable} if executable else {}))
         page = browser.new_page(viewport={"width": width, "height": 940})
         errs, calls = [], []
         fixture = {"active": 1, "second": False, "tokenAction": False,
@@ -31,7 +33,7 @@ for width in (360, 390, 1280):
             return r.fulfill(json={})
         page.route("https://csqtt-vk.test/**", route)
         page.goto("https://csqtt-vk.test/", wait_until="domcontentloaded")
-        page.evaluate("() => showPage('settings')")
+        page.locator('.tabs button[data-page="settings"]').click()
         cards = page.locator("#vkAccountCards .vk-account")
         cards.nth(1).get_by_text("Добавить аккаунт").wait_for()
         assert "Профиль сохранён" in cards.nth(0).inner_text()
