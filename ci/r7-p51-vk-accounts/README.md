@@ -37,3 +37,10 @@ token” opens browser OAuth only when the server confirms the existing
 approval; otherwise it opens/focuses the existing token import for the
 active mode and explains the prerequisite. This UI change does not enable
 provider access, change the scope or replace saved tokens.
+
+“Получить токен” opens a same-origin tab for the selected account. This is a
+one-time browser handoff containing only the account number and mode. The
+existing authorized flow displays the result only after “Показать токен”; no
+token is put in the URL or saved by the copy tab. If token issuance is not
+configured, the tab explains why; importing an existing token remains possible
+in the original tab. The browser test uses a synthetic result, not live VK.

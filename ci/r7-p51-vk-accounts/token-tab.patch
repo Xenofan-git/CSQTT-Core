@@ -1,0 +1,131 @@
+--- a/controller/frontend/index.html
++++ b/controller/frontend/index.html
+@@ -1335,6 +1335,7 @@
+ .vk-account button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;margin:0}
+ .vk-account-options{display:grid;gap:6px;margin-top:auto}
+ @media(max-width:390px){.vk-account{padding:7px}.vk-account button{padding-inline:4px}}
++body.vk-token-only > :not(#vkTokenTab):not(#vkBrowserOverlay):not(#toast):not(script){display:none!important}
+ </style>
+ </head>
+ <body>
+@@ -1577,6 +1578,10 @@
+   <button type="button" id="coreUpdatePopupClose" class="core-update-close" aria-label="Закрыть уведомление">×</button>
+ </div>
+ <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
++<section id="vkTokenTab" class="card hidden" aria-labelledby="vkTokenTabTitle" style="max-width:42rem;margin:2rem auto;padding:1rem">
++ <h2 id="vkTokenTabTitle">Получение токена VK</h2>
++ <p id="vkTokenTabStatus" role="status">Проверяем возможность получения токена…</p>
++</section>
+ <div id="vkBrowserOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="vkRemoteTitle">
+  <div class="modal vk-remote-modal"><div class="modal-title"><h2 id="vkRemoteTitle">Вход в VK — браузер</h2><button id="vkRemoteClose" class="secondary" aria-label="Закрыть браузер">Закрыть</button></div>
+  <div role="status" aria-live="polite"><span id="vkRemoteSpinner" class="spinner hidden"></span> <span id="vkRemoteMessage"></span></div>
+@@ -1982,6 +1987,7 @@
+ async function closeVkBrowser(){
+  const id=vkSession;vkSession=null;clearTimeout(vkPoll);vkDisconnect();clearVkManualResult();
+  $('vkBrowserOverlay').classList.add('hidden');syncVkCardDisclosure();
++ if(!$('vkTokenTab').classList.contains('hidden')) setVkTokenTabStatus('Сеанс завершён. Закройте эту вкладку и вернитесь к панели.');
+  if(id)try{await req('/vk/browser/close?id='+encodeURIComponent(id),'POST')}catch(_){toast('Закрытие не подтверждено. Сеанс автоматически завершится при потере связи.',true)}
+  if(vkPreviousFocus?.isConnected)vkPreviousFocus.focus();else vkCardButton(vkLoginAccount,vkLoginAction)?.focus();
+ }
+@@ -2096,12 +2102,44 @@
+  $('vkAccountCards').querySelectorAll('[aria-controls="vkBrowserOverlay"]').forEach(b=>b.setAttribute('aria-expanded',
+   String(open&&Number(b.dataset.vkAccountSlot)===vkLoginAccount&&b.dataset.vkAccountAction===vkLoginAction)));
+ }
+-function openVkTokenImport(source){
++const VK_TOKEN_TAB_HASH='#vk-token-copy';
++const VK_TOKEN_TAB_REQUEST='csqtt-vk-token-request';
++function setVkTokenTabStatus(message){$('vkTokenTabStatus').textContent=message}
++function openVkTokenTab(source,slot){
+  const manual=source==='manual';
+  if(!manual)showVkImport(true);
+- const input=$(manual?'manualTokenInput':'vkTokenInput');
+- input.focus();
+- toast('Для получения через браузер нужно приложение VK с разрешённым доступом. Если у вас уже есть собственный токен, вставьте его сюда.');
++ const tab=window.open('about:blank','_blank');
++ if(!tab){toast('Браузер заблокировал новую вкладку. Разрешите всплывающие окна для этой панели и повторите.',true);return}
++ try{
++  // Only mode and account travel into the child tab, never a credential.
++  const target=new URL(location.href);target.search='';target.hash=VK_TOKEN_TAB_HASH;
++  tab.sessionStorage.setItem(VK_TOKEN_TAB_REQUEST,JSON.stringify({source,slot,created:Date.now()}));
++  tab.opener=null;
++  tab.location.replace(target.href);
++ }catch(_){tab.close();toast('Не удалось открыть отдельную вкладку для токена.',true)}
++}
++async function initializeVkTokenTab(){
++ const panel=$('vkTokenTab');
++ document.body.classList.add('vk-token-only');
++ panel.classList.remove('hidden');
++ document.title='Получение токена VK · CSQTT Core';
++ let launch;
++ try{
++  const value=sessionStorage.getItem(VK_TOKEN_TAB_REQUEST);
++  sessionStorage.removeItem(VK_TOKEN_TAB_REQUEST);
++  launch=JSON.parse(value);
++ }catch(_){}
++ const age=Date.now()-launch?.created;
++ if(!['manual','autoVk'].includes(launch?.source)||![1,2].includes(launch?.slot)||!Number.isFinite(age)||age<0||age>60000){
++  setVkTokenTabStatus('Откройте эту вкладку кнопкой «Получить токен» в панели.');return;
++ }
++ try{
++  const account=await req('/vk/browser/accounts','GET',undefined,10000);
++  if(account.active!==launch.slot){setVkTokenTabStatus('Активный аккаунт изменился. Вернитесь к панели и нажмите «Получить токен» ещё раз.');return}
++  if(account.tokenAction!==true){setVkTokenTabStatus('Выдача токена недоступна: в панели не настроен разрешённый OAuth-клиент. Можно вставить уже полученный токен в основной вкладке.');return}
++  setVkTokenTabStatus('После копирования закройте эту вкладку и вставьте токен в поле исходной панели.');
++  await beginVkBrowserLogin(launch.source,'token',launch.slot);
++ }catch(e){setVkTokenTabStatus(e.status===401?'Сеанс панели истёк. Войдите заново и повторите.':'Не удалось проверить доступ к аккаунту VK. Повторите из панели.')}
+ }
+ function vkActiveSlot(){return vkAccounts?.active===2?2:1}
+ function vkAccountPath(path,slot=vkActiveSlot()){return path+(path.includes('?')?'&':'?')+'account='+encodeURIComponent(slot)}
+@@ -2113,7 +2151,7 @@
+  if(signature===vkAccountsSignature)return;
+  vkAccountsSignature=signature;
+  const profileKey=source==='manual'?'manualProfile':'autoProfile';
+- note.textContent='Профиль хранится на панели. Наличие профиля не подтверждает вход в VK.'+(v.tokenAction?'':' Без разрешённого приложения «Получить токен» откроет ручной импорт.');
++ note.textContent='Профиль хранится на панели. Наличие профиля не подтверждает вход в VK.'+(v.tokenAction?'':' Если выдача недоступна, отдельная вкладка объяснит причину.');
+  const make=(slot,account)=>{
+   const card=document.createElement('article');card.className='vk-account';card.dataset.active=String(v.active===slot);
+   const title=document.createElement('b');title.textContent='Аккаунт '+slot;
+@@ -2122,11 +2160,10 @@
+   const actions=document.createElement('div');actions.className='vk-account-options';
+   const button=(label,action,disabled=false)=>{
+    const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent=label;b.dataset.vkAccountAction=action;b.dataset.vkAccountSlot=String(slot);b.disabled=disabled||vkAccountSwitching;
+-   if(action==='login'||(action==='token'&&v.tokenAction)){
++   if(action==='login'){
+     b.setAttribute('aria-controls','vkBrowserOverlay');b.setAttribute('aria-expanded','false');
+    }else if(action==='token'){
+-    b.setAttribute('aria-controls',source==='manual'?'manualTokenBlock':'vkImportPanel');
+-    b.title='Открыть ручной импорт. Получение через браузер требует приложения VK с разрешённым доступом.';
++    b.title='Открыть вкладку для получения и копирования токена';
+    }
+    actions.append(b);
+   };
+@@ -2140,8 +2177,8 @@
+ $('vkAccountCards').addEventListener('click',async e=>{
+  const button=e.target.closest('button[data-vk-account-action]');if(!button||button.disabled||vkAccountSwitching)return;
+  const action=button.dataset.vkAccountAction, slot=Number(button.dataset.vkAccountSlot), source=$('authMode').value==='autoVk'?'autoVk':'manual';
+- if(action==='token'&&!vkAccounts?.tokenAction){openVkTokenImport(source);return}
+- if(action==='login'||action==='token'){await beginVkBrowserLogin(source,action,slot);return}
++ if(action==='token'){openVkTokenTab(source,slot);return}
++ if(action==='login'){await beginVkBrowserLogin(source,action,slot);return}
+  if($('manualTokenInput').value.trim()||$('vkTokenInput').value.trim()){toast('Сохраните или очистите введённый токен перед сменой аккаунта.',true);return}
+  vkAccountSwitching=true;renderVkAccounts();
+  try{
+@@ -3142,6 +3179,7 @@
+   }finally{state.coreUpdate={}}
+ });
+ 
++if(location.hash===VK_TOKEN_TAB_HASH){void initializeVkTokenTab();return}
+ renderDeploy();refreshAll(true);void loadDeployCredentials().catch(e=>toast("Не удалось проверить сохранённую авторизацию: "+e.message,true));void loadSSHPasswordStatus().catch(e=>toast("Не удалось проверить сохранённый SSH-пароль: "+e.message,true));refreshSocks5Status();void consumeCaptchaBridgeResult();void pollCoreUpdateState();setInterval(()=>{if(!document.hidden){refreshAll();refreshSocks5Status()}},5000);
+ })();
+ </script>
+--- a/controller/vk_manual_api_linux_test.go
++++ b/controller/vk_manual_api_linux_test.go
+@@ -182,7 +182,7 @@
+ 			t.Fatalf("duplicate login/token action: %s", old)
+ 		}
+ 	}
+-	for _, want := range []string{"button('Открыть VK','login')", "button('Получить токен','token')", "beginVkBrowserLogin(source,action,slot)", "action==='token'&&!vkAccounts?.tokenAction", "openVkTokenImport(source)", "if(!manual)showVkImport(true)", "manual?'manualTokenInput':'vkTokenInput'", "&action=", "/vk/browser/start?source=", "/vk/manual/save", `id="manualTokenInput" type="password"`} {
++	for _, want := range []string{"button('Открыть VK','login')", "button('Получить токен','token')", "beginVkBrowserLogin(source,action,slot)", "openVkTokenTab(source,slot)", "initializeVkTokenTab()", "if(!manual)showVkImport(true)", "tab.opener=null", "&action=", "/vk/browser/start?source=", "/vk/manual/save", `id="manualTokenInput" type="password"`} {
+ 		if !strings.Contains(html, want) {
+ 			t.Fatalf("missing UI contract: %s", want)
+ 		}
