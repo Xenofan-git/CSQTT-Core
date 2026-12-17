@@ -1,0 +1,85 @@
+name: CSQTT Core Auto VK configuration candidate
+on:
+  push:
+    branches: [candidate/auto-vk-config-20261218]
+    paths: ['ci/auto-vk-ready/**', '.github/workflows/auto-vk-ready.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  controller-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash ci/auto-vk-ready/reconstruct.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: candidate/controller/go.sum
+      - name: Native ARM64 tests and reproducible candidate
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          test "$(uname -m)" = aarch64
+          go test -count=1 -timeout=10m ./... 2>&1 | tee ../../dist/controller-tests.log
+          go test -count=1 -v -run 'TestVKAuto' . 2>&1 | tee ../../dist/auto-vk-tests.log
+          go test -count=1 -v ./vkidoauth 2>&1 | tee ../../dist/oauth-tests.log
+          epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          build_date="$(date -u -d "@$epoch" +%FT%TZ)"
+          flags="-s -w -X main.buildCommit=$GITHUB_SHA -X main.buildDate=$build_date -X main.buildBranch=$GITHUB_REF_NAME"
+          export SOURCE_DATE_EPOCH="$epoch"
+          go build -trimpath -buildvcs=false -ldflags="$flags" -o ../../dist/csqtt-core-headless-linux-arm64 .
+          go build -trimpath -buildvcs=false -ldflags="$flags" -o ../../dist/rebuild .
+          cmp ../../dist/csqtt-core-headless-linux-arm64 ../../dist/rebuild
+          cd ../..
+          cp ci/auto-vk-ready/README-RU.md dist/
+          git archive --format=tar "$GITHUB_SHA" | gzip -n > dist/CSQTT-Core-Auto-VK-source.tar.gz
+          cd dist
+          sha256sum csqtt-core-headless-linux-arm64 CSQTT-Core-Auto-VK-source.tar.gz README-RU.md > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -cf - csqtt-core-headless-linux-arm64 CSQTT-Core-Auto-VK-source.tar.gz README-RU.md SHA256SUMS | gzip -n > csqtt-auto-vk-arm64-candidate.tar.gz
+          sha256sum csqtt-auto-vk-arm64-candidate.tar.gz > ARCHIVE-SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auto-vk-arm64-candidate
+          path: |
+            dist/csqtt-auto-vk-arm64-candidate.tar.gz
+            dist/ARCHIVE-SHA256SUMS
+            dist/SHA256SUMS
+            dist/*tests.log
+          retention-days: 30
+  panel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash ci/auto-vk-ready/reconstruct.sh
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install playwright==1.51.0
+          .venv/bin/python -m playwright install --with-deps chromium
+      - run: |
+          set -o pipefail
+          .venv/bin/python ci/auto-vk-ready/test_ui.py candidate/controller/frontend/index.html dist/auto-vk-screens | tee dist/auto-vk-ui.log
+          .venv/bin/python ci/r7-p51-vk-accounts/test_cards.py candidate/controller/frontend/index.html | tee dist/vk-accounts-ui.log
+          .venv/bin/python ci/r7-p51-vk-browsing/test_paste.py candidate/controller/frontend/index.html | tee dist/vk-paste-ui.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auto-vk-browser-evidence
+          path: |
+            dist/auto-vk-screens/
+            dist/*ui.log
+          retention-days: 30
+  private-profile-lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          bash -n ci/r7-p4/packaging/install-csqtt-core.sh
+          sudo python3 ci/r7-p4/tests/test_webkit_lifecycle.py

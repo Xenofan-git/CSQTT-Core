@@ -1,0 +1,76 @@
+--- a/controller/vkidoauth/oauth.go
++++ b/controller/vkidoauth/oauth.go
+@@ -38,9 +38,11 @@
+ 	Scope string
+ }
+ type Result struct {
+-	AccessToken string
+-	ExpiresIn   int64
+-	Scope       string
++	AccessToken  string `json:"-"`
++	RefreshToken string `json:"-"`
++	DeviceID     string `json:"-"`
++	ExpiresIn    int64
++	Scope        string
+ }
+ type flow struct {
+ 	owner, state, verifier string
+@@ -154,8 +156,30 @@
+ 	// Official VK ID SDK exchanges code in a POST body and the following
+ 	// parameters in the query. No URL/response body is emitted in errors.
+ 	q := url.Values{"grant_type": {"authorization_code"}, "redirect_uri": {m.config.RedirectURI}, "client_id": {m.config.ClientID}, "code_verifier": {f.verifier}, "state": {f.state}, "device_id": {device}}
+-	body := url.Values{"code": {code}}.Encode()
+-	req, e := http.NewRequestWithContext(ctx, http.MethodPost, tokenEndpoint+"?"+q.Encode(), strings.NewReader(body))
++	return m.exchange(ctx, q, url.Values{"code": {code}})
++}
++
++// Refresh exchanges only a token and device ID from the same authorized
++// account and registered application. The caller must serialize refresh for
++// that account and atomically replace its stored token only on success.
++func (m *Manager) Refresh(ctx context.Context, refreshToken, device string) (Result, error) {
++	if !opaqueValue(refreshToken, 16384) || !opaqueValue(device, 1024) {
++		return Result{}, errors.New("invalid refresh credentials")
++	}
++	state, err := randomValue()
++	if err != nil {
++		return Result{}, err
++	}
++	q := url.Values{"grant_type": {"refresh_token"}, "redirect_uri": {m.config.RedirectURI}, "client_id": {m.config.ClientID}, "state": {state}, "device_id": {device}}
++	return m.exchange(ctx, q, url.Values{"refresh_token": {refreshToken}})
++}
++
++func opaqueValue(v string, limit int) bool {
++	return len(v) > 0 && len(v) <= limit && strings.IndexFunc(v, func(r rune) bool { return r <= 32 || r == 127 }) < 0
++}
++
++func (m *Manager) exchange(ctx context.Context, q, body url.Values) (Result, error) {
++	req, e := http.NewRequestWithContext(ctx, http.MethodPost, tokenEndpoint+"?"+q.Encode(), strings.NewReader(body.Encode()))
+ 	if e != nil {
+ 		return Result{}, errors.New("cannot prepare authorization exchange")
+ 	}
+@@ -174,14 +198,17 @@
+ 		return Result{}, errors.New("invalid authorization response")
+ 	}
+ 	var r struct {
+-		AccessToken string          `json:"access_token"`
+-		ExpiresIn   int64           `json:"expires_in"`
+-		Scope       string          `json:"scope"`
+-		State       string          `json:"state"`
+-		Error       json.RawMessage `json:"error"`
+-	}
+-	if json.Unmarshal(data, &r) != nil || len(r.Error) != 0 || !same(f.state, r.State) || r.AccessToken == "" || len(r.AccessToken) > 16384 || strings.ContainsAny(r.AccessToken, "\r\n\t ") {
++		AccessToken  string          `json:"access_token"`
++		RefreshToken string          `json:"refresh_token"`
++		ExpiresIn    int64           `json:"expires_in"`
++		Scope        string          `json:"scope"`
++		State        string          `json:"state"`
++		Error        json.RawMessage `json:"error"`
++	}
++	if json.Unmarshal(data, &r) != nil || len(r.Error) != 0 || !same(q.Get("state"), r.State) ||
++		!opaqueValue(r.AccessToken, 16384) || (r.RefreshToken != "" && !opaqueValue(r.RefreshToken, 16384)) ||
++		r.ExpiresIn <= 0 || r.ExpiresIn > 31536000 || len(r.Scope) > 1024 || strings.ContainsAny(r.Scope, "\r\n\x00") {
+ 		return Result{}, errors.New("provider returned no valid authorization result")
+ 	}
+-	return Result{AccessToken: r.AccessToken, ExpiresIn: r.ExpiresIn, Scope: r.Scope}, nil
++	return Result{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken, DeviceID: q.Get("device_id"), ExpiresIn: r.ExpiresIn, Scope: r.Scope}, nil
+ }

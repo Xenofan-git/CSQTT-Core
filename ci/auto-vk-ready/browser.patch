@@ -1,0 +1,188 @@
+--- a/controller/vk_browser_linux.go
++++ b/controller/vk_browser_linux.go
+@@ -64,19 +64,26 @@
+ 	manualResult        string
+ 	manualResultExpiry  time.Time
+ 	manualCopyDeadline  time.Time
++	autoFlow            *vkidoauth.Manager
++	autoRedirect        string
+ }
+ type vkBrowserManager struct {
+-	mu            sync.Mutex
+-	active        *vkBrowserSession
+-	auth          *panelSessionAuth
+-	core          *libs.AppCore
+-	tunnelBusy    func() bool
+-	oauth         *vkidoauth.Manager
+-	oauthConfig   vkidoauth.Config
+-	callsApproved bool
+-	rootfs        string
+-	save          func(string) error
+-	complete      func(context.Context, string, url.Values) (vkidoauth.Result, error)
++	autoDir        string
++	autoOAuthNew   func(vkidoauth.Config) (*vkidoauth.Manager, error)
++	autoComplete   func(context.Context, *vkidoauth.Manager, string, url.Values) (vkidoauth.Result, error)
++	autoRefresh    func(context.Context, *vkidoauth.Manager, string, string) (vkidoauth.Result, error)
++	autoRefreshing bool
++	mu             sync.Mutex
++	active         *vkBrowserSession
++	auth           *panelSessionAuth
++	core           *libs.AppCore
++	tunnelBusy     func() bool
++	oauth          *vkidoauth.Manager
++	oauthConfig    vkidoauth.Config
++	callsApproved  bool
++	rootfs         string
++	save           func(string) error
++	complete       func(context.Context, string, url.Values) (vkidoauth.Result, error)
+ 	// Runtime injection belongs to tests only; no API can set it.
+ 	fixturePage   bool
+ 	run           func(context.Context, *vkBrowserSession, string, chan<- vkBrowserEvent) error
+@@ -192,9 +199,12 @@
+ // Login is always login-only. Only a separate, explicit token action may
+ // begin the registered and approved OAuth flow. Both use the same profile.
+ func (m *vkBrowserManager) beginForAction(owner, source, action string, account ...string) (vkBrowserState, error) {
+-	if action != "login" && action != "token" {
++	if action != "login" && action != "token" && action != "auto-authorize" {
+ 		return vkBrowserState{}, errors.New("Неизвестное действие VK")
+ 	}
++	if action == "auto-authorize" && source != "autoVk" {
++		return vkBrowserState{}, errors.New("Неизвестный режим авторизации")
++	}
+ 	if action == "token" && !m.tokenActionAvailable() {
+ 		return vkBrowserState{}, errors.New("Получение токена недоступно: необходимы зарегистрированное приложение, явно заданный и подтверждённый владельцем scope. Прежний токен сохранён.")
+ 	}
+@@ -203,6 +213,9 @@
+ 	}
+ 	m.mu.Lock()
+ 	defer m.mu.Unlock()
++	if m.autoRefreshing {
++		return vkBrowserState{}, errors.New("Дождитесь завершения обновления токена")
++	}
+ 	slot, err := m.accountSlot(account)
+ 	if err != nil {
+ 		return vkBrowserState{}, err
+@@ -237,7 +250,18 @@
+ 	s := &vkBrowserSession{vkBrowserState: vkBrowserState{ID: id, State: "starting", Message: "Запуск браузера…", Expires: time.Now().Add(lifetime).UnixMilli(), OAuthConfigured: m.oauth != nil, Phase: "login", Source: source, Action: action, Account: slot}, owner: owner, unit: "csqtt-vk-" + id, done: make(chan struct{}), cancel: cancel, lastSeen: time.Now()}
+ 	s.socket = filepath.Join("/run", s.unit, "ws.sock")
+ 	authURL := vkPublicWebsite
+-	if m.fixturePage {
++	if action == "auto-authorize" {
++		s.autoFlow, s.autoRedirect, err = m.newVKAutoFlow(slot)
++		if err == nil {
++			authURL, err = s.autoFlow.Begin(owner)
++		}
++		if err != nil {
++			cancel()
++			return vkBrowserState{}, err
++		}
++		s.OAuthConfigured = true
++	}
++	if m.fixturePage && action != "auto-authorize" {
+ 		authURL = ""
+ 	}
+ 	if action == "token" {
+@@ -311,6 +335,9 @@
+ 	defer tick.Stop()
+ 	defer func() {
+ 		s.cancel()
++		if s.autoFlow != nil {
++			s.autoFlow.Cancel(s.owner)
++		}
+ 		if s.Action == "token" && m.oauth != nil {
+ 			m.oauth.Cancel(s.owner)
+ 		}
+@@ -358,7 +385,7 @@
+ 				m.pageEvent(s, event.Event)
+ 			case "authorization_started":
+ 				m.mu.Lock()
+-				allowed := m.active == s && s.State == "ready" && s.Phase == "login" && s.Action == "token" && m.tokenActionAvailable()
++				allowed := m.active == s && s.State == "ready" && s.Phase == "login" && ((s.Action == "token" && m.tokenActionAvailable()) || (s.Action == "auto-authorize" && s.autoFlow != nil))
+ 				if allowed {
+ 					s.Phase = "token"
+ 					s.Message = "Этап 2: подтвердите разрешения VK. Ожидается ответ авторизации."
+@@ -372,6 +399,28 @@
+ 				finish("error", "Браузер сообщил об ошибке. Закройте окно и повторите вход.")
+ 				return
+ 			case "callback":
++				if s.Action == "auto-authorize" && s.autoFlow != nil {
++					m.mu.Lock()
++					proceed := m.active == s && s.Phase == "token" && s.State == "ready" && m.ownerValid(s.owner) && ctx.Err() == nil
++					m.mu.Unlock()
++					values, err := url.ParseQuery(event.Query)
++					if !proceed || err != nil {
++						finish("error", "Ответ OAuth отклонён. Прежние данные сохранены.")
++						return
++					}
++					var result vkidoauth.Result
++					if m.autoComplete != nil {
++						result, err = m.autoComplete(ctx, s.autoFlow, s.owner, values)
++					} else {
++						result, err = s.autoFlow.Complete(ctx, s.owner, values)
++					}
++					if err != nil || !m.saveVKAutoResult(ctx, s, result) {
++						finish("error", "Вход VK не подтверждён. Прежние данные сохранены.")
++						return
++					}
++					finish("success", "Вход подтверждён. Разрешение на Calls API не подтверждено.")
++					return
++				}
+ 				if s.Action != "token" {
+ 					// Login never exchanges a code, whatever the page returns.
+ 					finish("error", "В режиме входа токен не запрашивается. Существующий токен сохранён.")
+@@ -600,6 +649,10 @@
+ 	}()
+ 	defer input.Close()
+ 	spec := m.browserSpec(authURL)
++	if s.autoFlow != nil {
++		spec["authorize_url"] = authURL
++		spec["redirect_uri"] = s.autoRedirect
++	}
+ 	if s.Action == "token" {
+ 		spec["start_authorization"] = "yes"
+ 	}
+@@ -847,10 +900,18 @@
+ 			if action == "" {
+ 				action = "login"
+ 			}
+-			if action != "login" && action != "token" {
++			if action != "login" && action != "token" && action != "auto-authorize" {
+ 				http.Error(w, "Неизвестное действие VK", http.StatusBadRequest)
+ 				return
+ 			}
++			if action == "token" && source == "autoVk" {
++				http.Error(w, "Для Авто ВК используйте Настройки API VK; токен не показывается.", 409)
++				return
++			}
++			if action == "auto-authorize" && (r.TLS == nil || !privateClient(r)) {
++				http.Error(w, "Откройте защищённую HTTPS-панель", 403)
++				return
++			}
+ 			state, err := m.beginForAction(owner, source, action, r.URL.Query().Get("account"))
+ 			if err != nil {
+ 				w.WriteHeader(409)
+@@ -957,6 +1018,13 @@
+ 	}
+ 	m := newVKBrowserManager(sharedPanelAuth, app.core.SaveVKTokenInput)
+ 	m.core = app.core
++	m.autoDir = filepath.Join(app.core.GetAppDataDir(), "vk-auto-id")
++	mux.HandleFunc("/vk/auto-config", m.handleVKAutoConfig)
++	mux.HandleFunc("/vk/auto-refresh", m.handleVKAutoRefresh)
++	mux.HandleFunc("/vk/auto/callback", func(w http.ResponseWriter, r *http.Request) {
++		panelSecurityHeaders(w)
++		http.Error(w, "Ответ VK принимается только в окне авторизации", http.StatusGone)
++	})
+ 	m.tunnelBusy = func() bool {
+ 		if app.runner == nil {
+ 			return false
+@@ -1022,6 +1090,10 @@
+ // cannot race an import/delete or replace a token written by that operation.
+ func (m *vkBrowserManager) manualTokenAccess() (func(), bool) {
+ 	m.mu.Lock()
++	if m.autoRefreshing {
++		m.mu.Unlock()
++		return func() {}, false
++	}
+ 	if m.active != nil {
+ 		select {
+ 		case <-m.active.done:
