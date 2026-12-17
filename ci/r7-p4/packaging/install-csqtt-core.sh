@@ -249,7 +249,7 @@ profile_quiesce() {
       csqtt-vk-*.service|run-*.service)
         name="$(systemctl show -p StateDirectory --value "$unit")" || return 1
         state="$(systemctl show -p ActiveState --value "$unit")" || return 1
-        if [[ "$state" != inactive && "$state" != failed && "$name" =~ (^|[[:space:]])csqtt-core-vk-(auto|manual)($|[[:space:]]) ]]; then
+        if [[ "$state" != inactive && "$state" != failed && "$name" =~ (^|[[:space:]])csqtt-core-vk-(auto|manual)(-2)?($|[[:space:]]) ]]; then
           log "WebKit is still using a profile. Close the authorization window and retry."
           return 1
         fi ;;

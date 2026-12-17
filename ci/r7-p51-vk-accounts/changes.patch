@@ -1,0 +1,1265 @@
+--- a/controller/Libs/bridge.go
++++ b/controller/Libs/bridge.go
+@@ -48,6 +48,15 @@
+ }
+ 
+ func (b *Bridge) Connect(configId int64) bool {
++	b.Core.vkSelectionMu.Lock()
++	defer b.Core.vkSelectionMu.Unlock()
++	if b.Core.vkStarting || b.Core.IsConnected() {
++		return false
++	}
++	if _, err := b.Core.VKAccountState(); err != nil {
++		b.Core.AddLog(err.Error())
++		return false
++	}
+ 	if AutoAPIFrozen() && b.Core.GetSettings().AuthMode == "autoApi" {
+ 		b.Core.AddLog("[INFO] Авто API временно отключён. Выберите другой режим.")
+ 		return false
+@@ -106,11 +115,21 @@
+ 	b.Core.AddLog(fmt.Sprintf("[INFO] Peer: %s", config.Peer))
+ 	b.Core.AddLog(fmt.Sprintf("[INFO] Режим авторизации: %s", settings.AuthMode))
+ 
+-	go b.connectWorker(*config, settings)
++	b.Core.vkStarting = true
++	go func() {
++		defer func() {
++			b.Core.vkSelectionMu.Lock()
++			b.Core.vkStarting = false
++			b.Core.vkSelectionMu.Unlock()
++		}()
++		b.connectWorker(*config, settings)
++	}()
+ 	return true
+ }
+ 
+ func (b *Bridge) Disconnect() bool {
++	b.Core.vkSelectionMu.Lock()
++	defer b.Core.vkSelectionMu.Unlock()
+ 	b.Core.SetConnected(false)
+ 	b.StopTunnel()
+ 
+--- a/controller/Libs/common.go
++++ b/controller/Libs/common.go
+@@ -105,8 +105,10 @@
+ 
+ 	smartTunnel *SmartTunnel
+ 
+-	callGW     *vkCallGateway // shared authorized-call gate (vkcallgate.go)
+-	callGWOnce sync.Once
++	callGW        *vkCallGateway // shared authorized-call gate (vkcallgate.go)
++	callGWOnce    sync.Once
++	vkSelectionMu sync.Mutex
++	vkStarting    bool
+ }
+ 
+ func NewAppCore() *AppCore { return &AppCore{logs: []string{}} }
+--- a/controller/Libs/tokenfile.go
++++ b/controller/Libs/tokenfile.go
+@@ -18,6 +18,7 @@
+ 
+ import (
+ 	"encoding/json"
++	"io"
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+@@ -25,7 +26,7 @@
+ 
+ // TokenFilePath — полный путь к token.json в папке приложения.
+ func (a *AppCore) TokenFilePath() string {
+-	return filepath.Join(a.appDir, "token.json")
++	return a.vkTokenFile()
+ }
+ 
+ // TokenFileExists — есть ли файл token.json.
+@@ -37,7 +38,7 @@
+ // ReadTokenFromFileStrict — строгий парсер: возвращает ошибку, если файла
+ // нет или токен пустой. Используется в местах, где нужна диагностика.
+ func (a *AppCore) ReadTokenFromFileStrict() (string, error) {
+-	data, err := os.ReadFile(a.TokenFilePath())
++	data, err := a.readAutoVKTokenFile()
+ 	if err != nil {
+ 		return "", err
+ 	}
+@@ -55,3 +56,27 @@
+ 	}
+ 	return token, nil
+ }
++
++func (a *AppCore) readAutoVKTokenFile() ([]byte, error) {
++	path := a.TokenFilePath()
++	if filepath.Base(path) != "vk-token-account2.json" {
++		return os.ReadFile(path)
++	}
++	st, err := os.Lstat(path)
++	if err != nil {
++		return nil, err
++	}
++	if !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Size() > 65536 {
++		return nil, os.ErrPermission
++	}
++	f, err := os.Open(path)
++	if err != nil {
++		return nil, err
++	}
++	defer f.Close()
++	opened, err := f.Stat()
++	if err != nil || !os.SameFile(st, opened) {
++		return nil, os.ErrPermission
++	}
++	return io.ReadAll(io.LimitReader(f, 65536))
++}
+--- a/controller/Libs/vk_api.go
++++ b/controller/Libs/vk_api.go
+@@ -21,8 +21,6 @@
+ 	"math"
+ 	"net/http"
+ 	"net/url"
+-	"os"
+-	"path/filepath"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -399,9 +397,7 @@
+ // ============================================================
+ 
+ func (a *AppCore) ReadTokenFromFile() string {
+-	tokenFile := filepath.Join(a.appDir, "token.json")
+-
+-	data, err := os.ReadFile(tokenFile)
++	data, err := a.readAutoVKTokenFile()
+ 	if err != nil {
+ 		return ""
+ 	}
+--- a/controller/Libs/vkcallgate.go
++++ b/controller/Libs/vkcallgate.go
+@@ -140,6 +140,11 @@
+ 	return &cp
+ }
+ 
++func (a *AppCore) autoAccountCheckKey(token string) string {
++	// The filename is fixed by the account selector, not by provider data.
++	return a.vkTokenFile() + ":" + manualTokenTag(token)
++}
++
+ func (g *vkCallGateway) load(a *AppCore, source CallSource, now time.Time) callCredential {
+ 	cred := callCredential{source: source, status: "absent", statusMsg: "Токен не импортирован"}
+ 	switch source {
+@@ -168,7 +173,7 @@
+ 		cred.token, cred.present = token, true
+ 		cred.status, cred.statusMsg = "stored", "Токен Auto VK присутствует"
+ 		g.callMu.Lock()
+-		if c, ok := g.autoChecks[manualTokenTag(token)]; ok {
++		if c, ok := g.autoChecks[a.autoAccountCheckKey(token)]; ok {
+ 			cred.check = boundCheck(&c, token)
+ 		}
+ 		g.callMu.Unlock()
+@@ -335,6 +340,7 @@
+ 	if !cred.present || cred.status != "stored" {
+ 		return checkOutcome{} // absent, unreadable or expired locally: nothing is sent
+ 	}
++	key := a.autoAccountCheckKey(cred.token)
+ 	result := manualVKCheck{CheckedAt: now.UTC(), TokenTag: manualTokenTag(cred.token)}
+ 	raw, err := g.call(ctx, "account.getAppPermissions", cred.token, url.Values{})
+ 	if err == nil {
+@@ -367,7 +373,21 @@
+ 			return out
+ 		}
+ 		g.callMu.Lock()
+-		g.autoChecks = map[string]manualVKCheck{result.TokenTag: result} // only the current token
++		if credKey := a.autoAccountCheckKey(cred.token); credKey == key {
++			if g.autoChecks == nil {
++				g.autoChecks = make(map[string]manualVKCheck)
++			}
++			g.autoChecks[credKey] = result
++			// Retain the other slot only, and bound storage to two live keys.
++			prefix := a.vkTokenFile() + ":"
++			for old := range g.autoChecks {
++				if old != credKey && strings.HasPrefix(old, prefix) {
++					delete(g.autoChecks, old)
++				}
++			}
++		} else {
++			out.discarded = true
++		}
+ 		g.callMu.Unlock()
+ 	}
+ 	return out
+--- a/controller/Libs/vkmanual.go
++++ b/controller/Libs/vkmanual.go
+@@ -27,7 +27,6 @@
+ 	"errors"
+ 	"net/url"
+ 	"os"
+-	"path/filepath"
+ 	"regexp"
+ 	"strconv"
+ 	"strings"
+@@ -92,7 +91,9 @@
+ 	CallMessage   string     `json:"callMessage"`
+ }
+ 
+-func (a *AppCore) manualVKTokenPath() string { return filepath.Join(a.appDir, ManualVKTokenFile) }
++func (a *AppCore) manualVKTokenPath() string {
++	return a.activeVKPath(ManualVKTokenFile, "manual-vk-token-account2.json")
++}
+ 
+ // manualVKTokenOK: user access tokens are 20..4096 characters of [A-Za-z0-9._-].
+ func manualVKTokenOK(token string) bool {
+--- a/controller/Libs/vktoken.go
++++ b/controller/Libs/vktoken.go
+@@ -47,7 +47,7 @@
+ }
+ 
+ func (a *AppCore) vkTokenFile() string {
+-	return filepath.Join(a.appDir, VKTokenFile)
++	return a.activeVKPath(VKTokenFile, "vk-token-account2.json")
+ }
+ 
+ func (a *AppCore) vkFetcherExePath() string {
+@@ -60,53 +60,73 @@
+ 
+ // HasVKToken — есть ли непустой токен в token.json.
+ func (a *AppCore) SaveVKTokenInput(value string) error {
+-    value = strings.TrimSpace(value)
+-    token := value
+-    if strings.Contains(value, "://") {
+-        parsed, err := url.Parse(value)
+-        if err != nil { return fmt.Errorf("некорректная ссылка OAuth") }
+-        if parsed.Scheme != "https" || parsed.User != nil {
+-            return fmt.Errorf("OAuth-ссылка должна использовать HTTPS")
+-        }
+-        host := strings.ToLower(parsed.Hostname())
+-        if host != "oauth.vk.ru" && host != "oauth.vk.com" {
+-            return fmt.Errorf("OAuth-ссылка должна принадлежать oauth.vk.ru или oauth.vk.com")
+-        }
+-        if parsed.Port() != "" && parsed.Port() != "443" {
+-            return fmt.Errorf("недопустимый порт OAuth-ссылки")
+-        }
+-        if parsed.EscapedPath() != "/blank.html" {
+-            return fmt.Errorf("ожидался OAuth redirect /blank.html")
+-        }
+-        token = parsed.Query().Get("access_token")
+-        if token == "" && parsed.Fragment != "" {
+-            fragment, err := url.ParseQuery(parsed.Fragment)
+-            if err != nil { return fmt.Errorf("не удалось разобрать фрагмент OAuth") }
+-            token = fragment.Get("access_token")
+-        }
+-    } else if strings.Contains(value, "=") || strings.HasPrefix(value, "#") {
+-        fragment := strings.TrimPrefix(value, "#")
+-        parsed, err := url.ParseQuery(fragment)
+-        if err != nil { return fmt.Errorf("не удалось разобрать параметры OAuth") }
+-        token = parsed.Get("access_token")
+-    }
+-    token = strings.TrimSpace(token)
+-    if len(token) < 20 || strings.ContainsAny(token, " "+string([]byte{9, 10, 13})) {
+-        return fmt.Errorf("не найден корректный access_token; silent_token не является access_token")
+-    }
+-    if err := os.MkdirAll(a.appDir, 0700); err != nil {
+-        return fmt.Errorf("не удалось создать каталог токена: %w", err)
+-    }
+-    data, err := json.MarshalIndent(VKTokenJSON{Token: token, SavedAt: time.Now()}, "", "  ")
+-    if err != nil { return fmt.Errorf("не удалось сериализовать VK токен: %w", err) }
+-    temp, err := os.CreateTemp(a.appDir, ".vk-token-*")
+-    if err != nil { return fmt.Errorf("не удалось подготовить запись VK токена") }
+-    defer os.Remove(temp.Name())
+-    if _, err = temp.Write(data); err != nil { temp.Close(); return fmt.Errorf("не удалось записать VK токен") }
+-    if err = temp.Sync(); err != nil { temp.Close(); return fmt.Errorf("не удалось синхронизировать VK токен") }
+-    if err = temp.Close(); err != nil { return fmt.Errorf("не удалось закрыть запись VK токена") }
+-    if err = os.Rename(temp.Name(), a.vkTokenFile()); err != nil { return fmt.Errorf("не удалось сохранить VK токен") }
+-    return nil
++	value = strings.TrimSpace(value)
++	token := value
++	if strings.Contains(value, "://") {
++		parsed, err := url.Parse(value)
++		if err != nil {
++			return fmt.Errorf("некорректная ссылка OAuth")
++		}
++		if parsed.Scheme != "https" || parsed.User != nil {
++			return fmt.Errorf("OAuth-ссылка должна использовать HTTPS")
++		}
++		host := strings.ToLower(parsed.Hostname())
++		if host != "oauth.vk.ru" && host != "oauth.vk.com" {
++			return fmt.Errorf("OAuth-ссылка должна принадлежать oauth.vk.ru или oauth.vk.com")
++		}
++		if parsed.Port() != "" && parsed.Port() != "443" {
++			return fmt.Errorf("недопустимый порт OAuth-ссылки")
++		}
++		if parsed.EscapedPath() != "/blank.html" {
++			return fmt.Errorf("ожидался OAuth redirect /blank.html")
++		}
++		token = parsed.Query().Get("access_token")
++		if token == "" && parsed.Fragment != "" {
++			fragment, err := url.ParseQuery(parsed.Fragment)
++			if err != nil {
++				return fmt.Errorf("не удалось разобрать фрагмент OAuth")
++			}
++			token = fragment.Get("access_token")
++		}
++	} else if strings.Contains(value, "=") || strings.HasPrefix(value, "#") {
++		fragment := strings.TrimPrefix(value, "#")
++		parsed, err := url.ParseQuery(fragment)
++		if err != nil {
++			return fmt.Errorf("не удалось разобрать параметры OAuth")
++		}
++		token = parsed.Get("access_token")
++	}
++	token = strings.TrimSpace(token)
++	if len(token) < 20 || strings.ContainsAny(token, " "+string([]byte{9, 10, 13})) {
++		return fmt.Errorf("не найден корректный access_token; silent_token не является access_token")
++	}
++	if err := os.MkdirAll(a.appDir, 0700); err != nil {
++		return fmt.Errorf("не удалось создать каталог токена: %w", err)
++	}
++	data, err := json.MarshalIndent(VKTokenJSON{Token: token, SavedAt: time.Now()}, "", "  ")
++	if err != nil {
++		return fmt.Errorf("не удалось сериализовать VK токен: %w", err)
++	}
++	temp, err := os.CreateTemp(a.appDir, ".vk-token-*")
++	if err != nil {
++		return fmt.Errorf("не удалось подготовить запись VK токена")
++	}
++	defer os.Remove(temp.Name())
++	if _, err = temp.Write(data); err != nil {
++		temp.Close()
++		return fmt.Errorf("не удалось записать VK токен")
++	}
++	if err = temp.Sync(); err != nil {
++		temp.Close()
++		return fmt.Errorf("не удалось синхронизировать VK токен")
++	}
++	if err = temp.Close(); err != nil {
++		return fmt.Errorf("не удалось закрыть запись VK токена")
++	}
++	if err = os.Rename(temp.Name(), a.vkTokenFile()); err != nil {
++		return fmt.Errorf("не удалось сохранить VK токен")
++	}
++	return nil
+ }
+ 
+ func (a *AppCore) HasVKToken() bool {
+@@ -115,7 +135,7 @@
+ 
+ // ReadVKTokenRaw — сырое чтение token.json (для диагностики).
+ func (a *AppCore) ReadVKTokenRaw() (string, error) {
+-	data, err := os.ReadFile(a.vkTokenFile())
++	data, err := a.readAutoVKTokenFile()
+ 	if err != nil {
+ 		return "", err
+ 	}
+--- a/controller/frontend/index.html
++++ b/controller/frontend/index.html
+@@ -1329,6 +1329,14 @@
+    surface, not a black noVNC letterbox. The inner screen is fitted below. */
+ #vkRemoteScreen{background:transparent}
+ #vkRemoteScreen>div{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:10px;overflow:hidden}
++.vk-accounts-section{margin:12px 0}
++.vk-account-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
++.vk-account{display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px}
++.vk-account[data-active="true"]{border-color:var(--blue)}
++.vk-account small{overflow-wrap:anywhere}
++.vk-account button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;margin:0}
++.vk-account-options{display:grid;gap:6px;margin-top:auto}
++@media(max-width:390px){.vk-account{padding:7px}.vk-account button{padding-inline:4px}}
+ </style>
+ </head>
+ <body>
+@@ -1353,6 +1361,10 @@
+  <div class="card tunnel-main-card">
+   <h2>Настройки туннеля и хеши</h2>
+   <p class="muted" id="profilePeerInfo">Адрес подключения CSQTT берётся из выбранного профиля. Для изменения адреса используйте профиль подключения.</p>
++  <section class="vk-accounts-section" aria-label="Аккаунты VK">
++   <div id="vkAccountCards" class="vk-account-grid"></div>
++   <small class="muted" id="vkAccountNotice" role="status">Загрузка аккаунтов VK…</small>
++  </section>
+   <div id="autoVkBlock">
+   <div class="vk-session-row"><div class="vk-session-copy"><div class="statusline"><span id="vkDot" class="dot"></span><span id="vkState">Проверка токена…</span></div><small id="vkDetails" class="muted">Вход откроется в защищённом окне панели.</small></div><button type="button" id="vkLogin" class="secondary" aria-controls="vkBrowserOverlay" aria-expanded="false">Авторизация</button></div><div class="row"><button type="button" class="secondary block-button" id="vkGetToken" aria-controls="vkBrowserOverlay" aria-expanded="false">Получить токен</button></div>
+   <div class="field" style="margin-top:8px"><button type="button" class="secondary small" id="toggleVkImport" aria-controls="vkImportPanel" aria-expanded="false">Ввести токен вручную</button></div>
+@@ -1927,7 +1939,7 @@
+ function fillSettings(){const s=state.settings||{};const set=(id,v)=>{if($(id))$(id).value=v??''};set('autoApiWorkers',Math.max(9,Math.min(27,Number(s.autoApiWorkers)||9)));$('autoApiWorkersValue').textContent=$('autoApiWorkers').value;set('workers',Math.max(9,Math.min(127,Number(s.workers)||9)));$('workersValue').textContent=$('workers').value;set('vkHashes',(state.selected&&state.selected.id)?(state.selected.hashes||''):(s.vkHashes||''));$('vkHashes').readOnly=!!(state.selected&&state.selected.id);$('hashHelp').textContent=($('vkHashes').readOnly?'Hash берётся из выбранного профиля. Чтобы изменить его, обновите ссылку подключения.':'Без профиля: укажите до 6 hash через запятую, пробел или с новой строки.');set('obfs',s.obfs||'video');set('fingerprint',s.fingerprint||'firefox');set('turnTransport',s.turnTransport||'udp');set('captchaMode',s.captchaMode||'auto');set('vkAuthMode',s.vkAuthMode||'vkcalls');set('clientIds',s.clientIds||'8202606,6287487');set('directDomains',s.directDomains||'');set('directIPs',s.directIPs||'');if($('directCount'))$('directCount').textContent='Распознано: '+['directDomains','directIPs'].reduce((sum,key)=>sum+$(key).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).length,0);$('allowHashRedistribution').checked=!!s.allowHashRedistribution;$('validateVkHashes').checked=!!s.validateVkHashes;set('authMode',s.authMode||'manual');state.settingsLoaded=true;applyAuthModeView();}
+ function captchaIsActionable(c){if(!c||!c.pending||!['manual','selected'].includes(String(c.mode||'').toLowerCase())||!c.sessionToken||!c.redirectUri)return false;try{const u=new URL(c.redirectUri);const exp=Number(u.searchParams.get('expired_at'));return Number.isFinite(exp)&&exp>Date.now()/1000}catch(_){return false}}
+ function renderVK(){const v=state.vk||{};$('vkDot').className='dot '+(v.hasToken?'ok':(v.fetching?'':'bad'));$('vkState').textContent=v.hasToken?'VK токен сохранён':(v.fetching?'Получение токена… '+(v.progress||0)+'%':'Нет активного токена');$('vkDetails').textContent=v.hasToken?'Токен сохранён локально; действительность в VK ещё не подтверждена.':'Вход откроется в защищённом окне панели.';$('vkLogin').disabled=false;$('vkLogin').textContent='Авторизация';const c=state.captcha||{};const actionable=captchaArmed&&captchaIsActionable(c);const modalVisible=actionable&&captchaDismissedSession!==c.sessionToken;$('captchaStatus').textContent=actionable?'VK требует ручного подтверждения CAPTCHA. Автоматические попытки завершены.':'Активного запроса ручной CAPTCHA нет.';$('captchaInline').classList.toggle('hidden',!actionable);if(actionable){if(modalVisible)$('captchaOverlay').classList.remove('hidden');else $('captchaOverlay').classList.add('hidden');$('captchaModalText').textContent='Автоматические попытки завершены. Откройте страницу проверки VK и завершите CAPTCHA.';captchaLastSession=c.sessionToken;}else{$('captchaOverlay').classList.add('hidden');captchaLastSession='';}}
+-async function refreshAll(force=false){if(refreshBusy)return;refreshBusy=true;try{const jobs={health:req("/health/status"),configs:req('/configs'),selected:req('/configs/selected'),tunnelAuth:req('/tunnel/auth'),status:req('/vpn/status'),vk:req('/vk/state'),manualVk:req('/vk/manual/state'),captcha:req('/captcha/state'),deployStatus:req('/deploy/status'),deployLog:req('/deploy/log'),version:req('/version')};if(!state.settingsLoaded||force)jobs.settings=req('/settings');if($('page-logs').classList.contains('active')&&state.logsActive)jobs.logs=req('/logs');const names=Object.keys(jobs),results=await Promise.allSettled(Object.values(jobs)),data={},failed=[],errors={};results.forEach((r,i)=>{if(r.status==='fulfilled')data[names[i]]=r.value;else{failed.push(names[i]);errors[names[i]]=r.reason;}});if(typeof data.deployStatus?.log==='string'){data.deployLog=data.deployStatus.log;const i=failed.indexOf('deployLog');if(i>=0)failed.splice(i,1)}else if(!('deployStatus'in data)&&state.deployLog)delete data.deployLog;if('configs'in data)state.configs=Array.isArray(data.configs)?data.configs:[];if('tunnelAuth'in data)state.tunnelAuth=data.tunnelAuth||{configured:false};if('selected'in data)state.selected=data.selected;if('settings'in data){state.settings=data.settings}if('selected'in data||'settings'in data){if(!state.settingsLoaded||force||'selected'in data)fillSettings()}if('status'in data){state.vpnStatus=data.status||{};state.connected=!!data.status.connected;state.statusAvailable=true;}else state.statusAvailable=false;if('vk'in data)state.vk=data.vk;if('manualVk'in data){state.manualVk=data.manualVk;renderManual()}if('captcha'in data)state.captcha=data.captcha;if('deployStatus'in data){state.deploying=!!data.deployStatus.deploying;state.deployResult=String(data.deployStatus.result||'idle');state.deployAction=String(data.deployStatus.action||'');state.deployVerificationReason=deployVerificationReason(data.deployStatus.verificationReason);state.deployMode=['install','inventory-only'].includes(data.deployStatus.mode)?data.deployStatus.mode:'unavailable';state.deployStatusAvailable=true;state.deployStatusError=null;state.deployReason=typeof data.deployStatus.reason==='string'?data.deployStatus.reason:'';}else{state.deployStatusAvailable=false;state.deployMode='unavailable';state.deployReason='';state.deployStatusError=errors.deployStatus?.status??null;}if('deployLog'in data){state.deployLog=typeof data.deployLog==='string'?data.deployLog:JSON.stringify(data.deployLog);state.deployLogAvailable=true;}else state.deployLogAvailable=false;if('logs'in data)state.logs=Array.isArray(data.logs)?data.logs:[];if('version'in data)state.version=data.version;renderCoreHealth(data.health||null);renderProfiles();renderTunnelAuth();renderStatus();renderVK();renderDeploy();renderLogs();$('backendVersion').textContent=state.version.backend?`${state.version.backend} · UI ${state.version.ui||'—'}`:'API недоступен';$('coreBuildCommit').textContent=/^[a-f0-9]{40}$/.test(String(state.version.commit||''))?state.version.commit.slice(0,12):'Неизвестно';$('apiStatus').textContent=!('version'in data)?'API ошибка':(failed.length?'API частично · '+failed.length:'API онлайн');$('apiStatus').className='badge '+(!('version'in data)?'err':(failed.length?'warn':'ok'));$('apiStatus').title=failed.length?'Нет ответа от: '+failed.join(', '):'Все проверенные API-маршруты отвечают';}finally{refreshBusy=false}}
++async function refreshAll(force=false){if(refreshBusy)return;refreshBusy=true;try{const jobs={health:req("/health/status"),configs:req('/configs'),selected:req('/configs/selected'),tunnelAuth:req('/tunnel/auth'),status:req('/vpn/status'),vk:req('/vk/state'),manualVk:req('/vk/manual/state'),vkAccounts:req('/vk/browser/accounts'),captcha:req('/captcha/state'),deployStatus:req('/deploy/status'),deployLog:req('/deploy/log'),version:req('/version')};if(!state.settingsLoaded||force)jobs.settings=req('/settings');if($('page-logs').classList.contains('active')&&state.logsActive)jobs.logs=req('/logs');const names=Object.keys(jobs),results=await Promise.allSettled(Object.values(jobs)),data={},failed=[],errors={};results.forEach((r,i)=>{if(r.status==='fulfilled')data[names[i]]=r.value;else{failed.push(names[i]);errors[names[i]]=r.reason;}});if(typeof data.deployStatus?.log==='string'){data.deployLog=data.deployStatus.log;const i=failed.indexOf('deployLog');if(i>=0)failed.splice(i,1)}else if(!('deployStatus'in data)&&state.deployLog)delete data.deployLog;if('configs'in data)state.configs=Array.isArray(data.configs)?data.configs:[];if('tunnelAuth'in data)state.tunnelAuth=data.tunnelAuth||{configured:false};if('selected'in data)state.selected=data.selected;if('settings'in data){state.settings=data.settings}if('selected'in data||'settings'in data){if(!state.settingsLoaded||force||'selected'in data)fillSettings()}if('status'in data){state.vpnStatus=data.status||{};state.connected=!!data.status.connected;state.statusAvailable=true;}else state.statusAvailable=false;if('vk'in data)state.vk=data.vk;if('manualVk'in data){state.manualVk=data.manualVk;renderManual()}if('captcha'in data)state.captcha=data.captcha;if('deployStatus'in data){state.deploying=!!data.deployStatus.deploying;state.deployResult=String(data.deployStatus.result||'idle');state.deployAction=String(data.deployStatus.action||'');state.deployVerificationReason=deployVerificationReason(data.deployStatus.verificationReason);state.deployMode=['install','inventory-only'].includes(data.deployStatus.mode)?data.deployStatus.mode:'unavailable';state.deployStatusAvailable=true;state.deployStatusError=null;state.deployReason=typeof data.deployStatus.reason==='string'?data.deployStatus.reason:'';}else{state.deployStatusAvailable=false;state.deployMode='unavailable';state.deployReason='';state.deployStatusError=errors.deployStatus?.status??null;}if('deployLog'in data){state.deployLog=typeof data.deployLog==='string'?data.deployLog:JSON.stringify(data.deployLog);state.deployLogAvailable=true;}else state.deployLogAvailable=false;if('logs'in data)state.logs=Array.isArray(data.logs)?data.logs:[];if('version'in data)state.version=data.version;renderCoreHealth(data.health||null);renderProfiles();renderTunnelAuth();renderStatus();renderVK();if(!vkAccountSwitching){const next=data.vkAccounts?.active;if(vkAccounts&&next&&vkAccounts.active!==next){$('manualTokenInput').value='';$('vkTokenInput').value='';}vkAccounts=next?data.vkAccounts:null;}renderVkAccounts();renderDeploy();renderLogs();$('backendVersion').textContent=state.version.backend?`${state.version.backend} · UI ${state.version.ui||'—'}`:'API недоступен';$('coreBuildCommit').textContent=/^[a-f0-9]{40}$/.test(String(state.version.commit||''))?state.version.commit.slice(0,12):'Неизвестно';$('apiStatus').textContent=!('version'in data)?'API ошибка':(failed.length?'API частично · '+failed.length:'API онлайн');$('apiStatus').className='badge '+(!('version'in data)?'err':(failed.length?'warn':'ok'));$('apiStatus').title=failed.length?'Нет ответа от: '+failed.join(', '):'Все проверенные API-маршруты отвечают';}finally{refreshBusy=false}}
+ let coreHealthProbeBusy=false;
+ const CORE_HEALTH_ISSUES={NETWORK_SUSPECT:'Подозрение на сетевой сбой',TUN_LOST:'Потерян TUN',CALL_UNAVAILABLE:'Звонок недоступен',ERROR:'Ошибка клиента',SERVER_RESTART:'Перезапуск сервера',ACTIVE_ZERO:'Нет активных соединений'};
+ function renderCoreHealth(h){
+@@ -1953,14 +1965,14 @@
+ });
+ async function refreshLogsOnly(){try{const data=await req('/logs');state.logs=Array.isArray(data)?data:[];renderLogs()}catch(e){toast('Не удалось загрузить журнал: '+e.message,true)}}
+ 
+-$('power').addEventListener('click',async()=>{try{if(state.connected){captchaArmed=false;const r=await req('/vpn/disconnect','POST');if(r.ok===false)throw new Error('Не удалось отключить клиент');toast('Отключение запрошено')}else{if(!state.tunnelAuth?.configured){showPage('settings');toast('Сначала задайте пароль туннеля в разделе «Авторизация»',true);return}const id=selectedId();if(id==null){toast('Сначала выберите профиль',true);return}captchaArmed=true;const r=await req('/vpn/connect','POST',{id});if(r.ok===false){captchaArmed=false;throw new Error('Не удалось запустить клиент')}toast('Подключение запрошено')}setTimeout(()=>refreshAll(true),250)}catch(e){toast(e.message,true)} });
++$('power').addEventListener('click',async()=>{try{if(state.connected){captchaArmed=false;const r=await req('/vpn/disconnect','POST');if(r.ok===false)throw new Error('Не удалось отключить клиент');toast('Отключение запрошено')}else{if(!state.tunnelAuth?.configured){showPage('settings');toast('Сначала задайте пароль туннеля в разделе «Авторизация»',true);return}const id=selectedId();if(id==null){toast('Сначала выберите профиль',true);return}captchaArmed=true;const r=await req(vkAccountPath('/vpn/connect'),'POST',{id});if(r.ok===false){captchaArmed=false;throw new Error('Не удалось запустить клиент')}toast('Подключение запрошено')}setTimeout(()=>refreshAll(true),250)}catch(e){toast(e.message,true)} });
+ async function refreshHashesFromVk(button){if(!state.vk?.hasToken){showPage('settings');toast('Сначала авторизуйтесь в VK',true);return}const previousText=button?.textContent;if(button){button.disabled=true;button.textContent='Получение hash…'}try{const r=await req('/vk/auto','POST');if(r.ok===false)throw new Error(r.error||'Auto API не запустился');const start=Date.now();while(Date.now()-start<90000){await new Promise(resolve=>setTimeout(resolve,900));const x=await req('/vk/auto/poll');if(x&&x.pending===false){if(x.error)throw new Error(x.error);const hashes=Array.isArray(x.hashes)?x.hashes:[],ids=Array.isArray(x.callIds)?x.callIds:[];if(ids.length){const done=await req('/vk/finish','POST',ids);if(done?.ok===false)throw new Error(done.error||'Не удалось подтвердить завершение VK Calls')}await refreshAll(true);toast('Auto API: получено hash '+hashes.length,hashes.length===0);return}}throw new Error('Истекло ожидание ответа Auto API (90 секунд)')}catch(e){toast(e.message||'Ошибка обновления hash',true)}finally{if(button){button.disabled=false;button.textContent=previousText||'⌕ Обновить хеши'}}}
+ 
+ $('refreshProfiles').addEventListener('click',()=>refreshAll(true));$('showAddProfile').addEventListener('click',()=>showProfileForm('addProfile'));
+ const IMPORT_STATUS={new:'будет добавлен',exists:'адрес уже есть в профилях',duplicate:'повтор или неверный адрес',badPassword:'пароль не подходит серверу',full:'достигнут предел профилей'};function showProfileForm(id){['addProfile','importProfiles','exportProfilesPanel'].forEach(f=>{if(f!==id)$(f).classList.add('hidden')});$(id).classList.toggle('hidden')}function renderImport(r){const el=$('importResult');el.classList.remove('hidden');el.innerHTML=`<b>${esc(r.message)}</b>${r.title?' · '+esc(r.title):''}<ul class="import-list">${(r.items||[]).map(i=>`<li>${esc(i.name)} — ${esc(i.peer)}: ${esc(r.applied&&i.status==='new'?'добавлен':(IMPORT_STATUS[i.status]||i.status))}${i.vkToken?' · VK-токен из ссылки не используется':''}</li>`).join('')}</ul>`}async function runImport(apply){const text=$('importText').value;if(!text.trim()){toast('Вставьте ссылки или выберите файл',true);return}try{const r=await req('/profiles/import','POST',{text,apply});renderImport(r);if(apply){if(r.imported>0){$('importText').value='';await refreshAll(true)}toast(r.message,r.imported===0)}}catch(e){const el=$('importResult');el.classList.remove('hidden');el.textContent=e.message;toast(e.message,true)}}$('showImportProfiles').addEventListener('click',()=>showProfileForm('importProfiles'));$('showExportProfiles').addEventListener('click',()=>showProfileForm('exportProfilesPanel'));$('importFile').addEventListener('change',async ev=>{const f=ev.target.files&&ev.target.files[0];if(!f)return;if(f.size>2*1024*1024){toast('Файл больше 2 МиБ',true);ev.target.value='';return}$('importText').value=await f.text();ev.target.value='';$('importResult').classList.add('hidden');toast('Файл прочитан: '+f.name)});$('previewImport').addEventListener('click',()=>runImport(false));$('applyImport').addEventListener('click',()=>runImport(true));$('downloadProfiles').addEventListener('click',async()=>{try{const data=$('exportPasswords').checked?await req('/profiles/export','POST',{passwords:true}):await req('/profiles/export');const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='csqtt-core-profiles-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},0);toast('Экспортировано профилей: '+data.profiles.length+(data.skippedOther?' · другие протоколы не экспортируются: '+data.skippedOther:''))}catch(e){toast(e.message,true)}});
+ $('saveProfile').addEventListener('click',async()=>{const link=$('newLink').value.trim(),protocol=$('newProtocol').value;if(!link){toast('Вставьте ссылку подключения',true);return}try{const r=await req('/configs','POST',{link,protocol});if(!r.ok)throw new Error('Профиль не сохранён');$('newLink').value='';$('addProfile').classList.add('hidden');await refreshAll(true);toast('Профиль сохранён')}catch(e){toast(e.message,true)}});
+ function showVkImport(open){$('vkImportPanel').classList.toggle('hidden',!open);$('toggleVkImport').setAttribute('aria-expanded',String(open));if(!open)$('vkTokenInput').value='';}
+-let vkRemote=null,vkSession=null,vkPoll=null,vkOpening=false,vkPreviousFocus=null,vkStopResize=null,vkResizeFit=null,vkLoginSource="autoVk",vkLoginAction="login",vkManualClearTimer=null;
++let vkRemote=null,vkSession=null,vkPoll=null,vkOpening=false,vkPreviousFocus=null,vkStopResize=null,vkResizeFit=null,vkLoginSource="autoVk",vkLoginAction="login",vkLoginAccount=1,vkManualClearTimer=null;
+ function vkMessage(text,busy=false){$('vkRemoteMessage').textContent=text;$('vkRemoteSpinner').classList.toggle('hidden',!busy)}
+ function vkDisconnect(){vkResizeFit=null;if(vkStopResize){vkStopResize();vkStopResize=null}if(vkRemote){vkRemote.disconnect();vkRemote=null}$('vkRemoteScreen').replaceChildren();const input=$('vkKeyboardInput');input.value='';input.classList.add('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true}
+ function clearVkManualResult(){
+@@ -2017,14 +2029,14 @@
+   vkPoll=setTimeout(pollVkBrowser,1500);
+  }catch(_){if(vkSession===id){vkMessage('Нет связи с браузером. Закройте окно и повторите вход.');$('vkRetry').classList.remove('hidden')}}
+ }
+-async function beginVkBrowserLogin(source="autoVk",action="login"){
+- if(vkOpening||vkSession)return;clearVkManualResult();vkOpening=true;vkLoginSource=source==="manual"?"manual":"autoVk";vkLoginAction=action==="token"?"token":"login";vkPreviousFocus=document.activeElement;
+- $('vkBrowserOverlay').classList.remove('hidden');$(vkLoginAction==='token'?(vkLoginSource==='manual'?'manualVkGetToken':'vkGetToken'):(vkLoginSource==='manual'?'manualVkLogin':'vkLogin')).setAttribute('aria-expanded','true');$('vkRemoteTitle').textContent=vkLoginAction==='token'?'Получение токена VK':'Авторизация VK';$('vkRetry').classList.add('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true;$('vkRemoteClose').focus();vkMessage('Запуск браузера…',true);
+- try{const s=await req('/vk/browser/start?source='+encodeURIComponent(vkLoginSource)+'&action='+encodeURIComponent(vkLoginAction),'POST');if($('vkBrowserOverlay').classList.contains('hidden')){await req('/vk/browser/close?id='+encodeURIComponent(s.id),'POST');return}vkSession=s.id;await pollVkBrowser()}catch(e){vkMessage(e.message||'Не удалось запустить браузер. Повторите вход.');$('vkRetry').classList.remove('hidden')}finally{vkOpening=false}
++async function beginVkBrowserLogin(source="autoVk",action="login",slot=vkActiveSlot()){
++ if(vkOpening||vkSession)return;clearVkManualResult();vkOpening=true;vkLoginSource=source==="manual"?"manual":"autoVk";vkLoginAction=action==="token"?"token":"login";vkLoginAccount=slot;vkPreviousFocus=document.activeElement;
++ $('vkBrowserOverlay').classList.remove('hidden');$(vkLoginAction==='token'?(vkLoginSource==='manual'?'manualVkGetToken':'vkGetToken'):(vkLoginSource==='manual'?'manualVkLogin':'vkLogin')).setAttribute('aria-expanded','true');$('vkRemoteTitle').textContent=(vkLoginAction==='token'?'Получение токена VK':'Авторизация VK')+' · Аккаунт '+vkLoginAccount;$('vkRetry').classList.add('hidden');$('vkKeyboard').disabled=true;$('vkPaste').disabled=true;$('vkRemoteClose').focus();vkMessage('Запуск браузера…',true);
++ try{const s=await req(vkAccountPath('/vk/browser/start?source='+encodeURIComponent(vkLoginSource)+'&action='+encodeURIComponent(vkLoginAction),vkLoginAccount),'POST');if($('vkBrowserOverlay').classList.contains('hidden')){await req('/vk/browser/close?id='+encodeURIComponent(s.id),'POST');return}vkSession=s.id;await pollVkBrowser()}catch(e){vkMessage(e.message||'Не удалось запустить браузер. Повторите вход.');$('vkRetry').classList.remove('hidden')}finally{vkOpening=false}
+ }
+ async function clearVkProfile(source){
+  if(!confirm('Очистить локальные cookies и данные браузера этого режима? Сохранённый access token не удаляется.'))return;
+- try{const r=await req('/vk/browser/clear-profile?source='+encodeURIComponent(source),'POST');if(r.ok!==true)throw new Error('Профиль не очищен');toast('Локальный сеанс браузера очищен')}catch(e){toast(e.message,true)}
++ try{const r=await req(vkAccountPath('/vk/browser/clear-profile?source='+encodeURIComponent(source)),'POST');if(r.ok!==true)throw new Error('Профиль не очищен');toast('Локальный сеанс браузера очищен')}catch(e){toast(e.message,true)}
+ }
+ $('vkClearProfile').addEventListener('click',()=>clearVkProfile('autoVk'));
+ $('manualClearProfile').addEventListener('click',()=>clearVkProfile('manual'));
+@@ -2052,7 +2064,7 @@
+  catch(_){field.focus();field.select();vkMessage('Текст выделен. Скопируйте его вручную.');}
+ });
+ $('vkRemoteClose').addEventListener('click',closeVkBrowser);
+-$('vkRetry').addEventListener('click',async()=>{const source=vkLoginSource,action=vkLoginAction;if(vkSession)await closeVkBrowser();await beginVkBrowserLogin(source,action)});
++$('vkRetry').addEventListener('click',async()=>{const source=vkLoginSource,action=vkLoginAction,slot=vkLoginAccount;if(vkSession)await closeVkBrowser();await beginVkBrowserLogin(source,action,slot)});
+ $('vkKeyboard').addEventListener('click',()=>{$('vkKeyboardInput').classList.toggle('hidden');$('vkKeyboardInput').focus()});
+ // User-initiated one-way paste into the currently focused remote field. No
+ // clipboard polling, storage, server API or shared desktop clipboard.
+@@ -2077,21 +2089,65 @@
+ window.addEventListener('pagehide',()=>{clearVkManualResult();if(vkSession)fetch('/api/vk/browser/close?id='+encodeURIComponent(vkSession),{method:'POST',credentials:'same-origin',keepalive:true}).catch(()=>{})});
+ $('toggleVkImport').addEventListener('click',()=>showVkImport($('vkImportPanel').classList.contains('hidden')));
+ $('closeVkImport').addEventListener('click',()=>showVkImport(false));
+-$('importVkToken').addEventListener('click',async()=>{const token=$('vkTokenInput').value.trim();if(!token){toast('Вставьте URL после входа VK или access_token',true);return}const button=$('importVkToken');button.disabled=true;try{const r=await req('/vk/import','POST',{token});if(r.ok!==true)throw new Error('Не удалось сохранить токен');$('vkTokenInput').value='';showVkImport(false);await refreshAll(true);toast('VK токен сохранён локально. Действительность в VK ещё не проверена.')}catch(e){toast('Не удалось сохранить токен. Проверьте конечный URL VK и доступ к панели.',true)}finally{button.disabled=false}});
++$('importVkToken').addEventListener('click',async()=>{const token=$('vkTokenInput').value.trim();if(!token){toast('Вставьте URL после входа VK или access_token',true);return}const button=$('importVkToken');button.disabled=true;try{const r=await req(vkAccountPath('/vk/import'),'POST',{token});if(r.ok!==true)throw new Error('Не удалось сохранить токен');$('vkTokenInput').value='';showVkImport(false);await refreshAll(true);toast('VK токен сохранён локально. Действительность в VK ещё не проверена.')}catch(e){toast('Не удалось сохранить токен. Проверьте конечный URL VK и доступ к панели.',true)}finally{button.disabled=false}});
+ $('vkValidate').addEventListener('click',async()=>{try{state.vk=await req('/vk/validate');renderVK();toast(state.vk.hasToken?'Токен сохранён локально; проверка действительности в VK не выполнялась.':'Токен пока не получен',!state.vk.hasToken)}catch(e){toast(e.message,true)}});
+-$('vkDelete').addEventListener('click',async()=>{if(!confirm('Удалить сохранённый VK токен?'))return;try{const r=await req('/vk/delete','POST');if(r.ok===false)throw new Error('Не удалось удалить токен');await refreshAll(true);toast('Токен удалён')}catch(e){toast(e.message,true)}});
++$('vkDelete').addEventListener('click',async()=>{if(!confirm('Удалить сохранённый VK токен?'))return;try{const r=await req(vkAccountPath('/vk/delete'),'POST');if(r.ok===false)throw new Error('Не удалось удалить токен');await refreshAll(true);toast('Токен удалён')}catch(e){toast(e.message,true)}});
+ // Manual mode: own VK access token. Ordinary status responses contain no token. Explicit copy and import are separate user actions.
+ const MANUAL_LOCAL={absent:'не импортирован',stored:'сохранён, формат корректен (действительность не проверена)',expired:'срок действия истёк',unreadable:'файл токена недоступен'};
+ const MANUAL_ONLINE={not_checked:'не выполнялась (не требуется)',valid:'подтверждён VK',invalid:'отклонён VK',no_permission:'нет разрешения',error:'ошибка проверки',stale:'проверка устарела'};
+-function applyAuthModeView(){const m=$('authMode').value||'manual';$('manualTokenBlock').classList.toggle('hidden',m!=='manual');$('autoVkBlock').classList.toggle('hidden',m!=='autoVk');}
++let vkAccounts=null,vkAccountsSignature='',vkAccountSwitching=false;
++function vkActiveSlot(){return vkAccounts?.active===2?2:1}
++function vkAccountPath(path,slot=vkActiveSlot()){return path+(path.includes('?')?'&':'?')+'account='+encodeURIComponent(slot)}
++function renderVkAccounts(){
++ const root=$('vkAccountCards'),note=$('vkAccountNotice'),v=vkAccounts;
++ if(!v){note.textContent='Не удалось подтвердить активный аккаунт VK.';root.replaceChildren();vkAccountsSignature='';return}
++ const source=$('authMode').value==='autoVk'?'autoVk':'manual';
++ const signature=JSON.stringify([v,source,state.connected,vkAccountSwitching]);
++ if(signature===vkAccountsSignature)return;
++ vkAccountsSignature=signature;
++ const profileKey=source==='manual'?'manualProfile':'autoProfile';
++ note.textContent='Профиль хранится на панели. Наличие профиля не подтверждает вход в VK.'+(v.tokenAction?'':' Получение токена через браузер пока недоступно; ручной импорт остаётся доступен.');
++ const make=(slot,account)=>{
++  const card=document.createElement('article');card.className='vk-account';card.dataset.active=String(v.active===slot);
++  const title=document.createElement('b');title.textContent='Аккаунт '+slot;
++  const status=document.createElement('small');status.className='muted';
++  status.textContent=account?((v.active===slot?'Активный · ':'')+(account[profileKey]?'Профиль сохранён':'Профиль ещё не создан')):'Отдельный браузерный профиль';
++  const actions=document.createElement('div');actions.className='vk-account-options';
++  const button=(label,action,disabled=false)=>{
++   const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent=label;b.dataset.vkAccountAction=action;b.dataset.vkAccountSlot=String(slot);b.disabled=disabled||vkAccountSwitching;
++   if(action==='token'&&!v.tokenAction)b.title='Нужно разрешённое приложение VK. Можно импортировать свой токен вручную.';
++   actions.append(b);
++  };
++  if(!account){button('Добавить аккаунт','add',state.connected)}
++  else if(v.active===slot){button('Открыть VK','login');button('Получить токен','token',!v.tokenAction)}
++  else{button('Выбрать аккаунт','select',state.connected)}
++  card.append(title,status,actions);return card;
++ };
++ root.replaceChildren(...[1,2].map(n=>make(n,v.accounts?.find(a=>a.slot===n))));
++}
++$('vkAccountCards').addEventListener('click',async e=>{
++ const button=e.target.closest('button[data-vk-account-action]');if(!button||button.disabled||vkAccountSwitching)return;
++ const action=button.dataset.vkAccountAction, slot=Number(button.dataset.vkAccountSlot), source=$('authMode').value==='autoVk'?'autoVk':'manual';
++ if(action==='login'||action==='token'){await beginVkBrowserLogin(source,action,slot);return}
++ if($('manualTokenInput').value.trim()||$('vkTokenInput').value.trim()){toast('Сохраните или очистите введённый токен перед сменой аккаунта.',true);return}
++ vkAccountSwitching=true;renderVkAccounts();
++ try{
++  vkAccounts=await req('/vk/browser/accounts','POST',{slot,add:action==='add'});
++  state.vk=null;state.manualVk=null;
++  await refreshAll(true);
++  if(action==='add')await beginVkBrowserLogin(source,'login',slot);
++ }catch(e){toast(e.message,true)}
++ finally{vkAccountSwitching=false;renderVkAccounts()}
++});
++function applyAuthModeView(){const m=$('authMode').value||'manual';$('manualTokenBlock').classList.toggle('hidden',m!=='manual');$('autoVkBlock').classList.toggle('hidden',m!=='autoVk');renderVkAccounts();}
+ function fmtTime(v){if(!v)return '';const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString('ru-RU'):''}
+ function renderManual(){const m=state.manualVk;if(!m||!$('manualState'))return;const ok=m.present&&m.local==='stored';$('manualDot').className='dot '+(m.callReady?'ok':(ok?'':'bad'));$('manualState').textContent=m.present?(m.local==='expired'?'токен истёк':'токен сохранён'):'токен не импортирован';$('manualLocal').textContent=(MANUAL_LOCAL[m.local]||m.local)+(m.savedAt?' · '+fmtTime(m.savedAt):'')+(m.expiresAt?' · до '+fmtTime(m.expiresAt):'');const rights=(m.rights||[]).length?' · права: '+m.rights.join(', '):'';$('manualOnline').textContent=(MANUAL_ONLINE[m.online]||m.online)+(m.checkedAt?' · '+fmtTime(m.checkedAt):'')+rights+(m.online!=='not_checked'&&m.onlineMessage?' — '+m.onlineMessage:'');$('manualCalls').textContent=m.calls==='enabled'?'разрешено владельцем':'не подтверждено — реальный звонок закрыт';const n=$('manualCallNotice');n.textContent=m.callMessage||'';n.className='notice'+(m.callReady?' success':' error');$('manualSave').textContent=m.present?'Заменить токен':'Сохранить токен';$('manualDelete').disabled=!m.present;$('manualCheck').disabled=!m.present||m.local!=='stored';}
+ async function refreshManual(){try{state.manualVk=await req('/vk/manual/state');renderManual()}catch(e){toast('Не удалось получить статус токена: '+e.message,true)}}
+ $('authMode').addEventListener('change',applyAuthModeView);
+ $('manualCancel').addEventListener('click',()=>{$('manualTokenInput').value='';});
+-$('manualSave').addEventListener('click',async()=>{const input=$('manualTokenInput');const token=input.value.trim();if(!token){toast('Вставьте свой access token или ссылку oauth.vk.com/blank.html',true);return}const b=$('manualSave');b.disabled=true;try{const r=await req('/vk/manual/save','POST',{token});state.manualVk=r.state;renderManual();toast('Токен сохранён локально. Действительность в VK не проверена.')}catch(e){if(e.data&&e.data.state){state.manualVk=e.data.state;renderManual()}toast('Токен не сохранён: '+e.message,true)}finally{input.value='';b.disabled=false}});
+-$('manualDelete').addEventListener('click',async()=>{if(!confirm('Удалить токен ручного режима? Токен Авто ВК не затрагивается.'))return;try{const r=await req('/vk/manual/delete','POST');state.manualVk=r.state;renderManual();toast('Токен ручного режима удалён')}catch(e){toast(e.message,true)}});
+-$('manualCheck').addEventListener('click',async()=>{if(!confirm('Отправить один запрос account.getAppPermissions в VK API с вашим токеном?'))return;const b=$('manualCheck');b.disabled=true;try{const r=await req('/vk/manual/check','POST');state.manualVk=r.state;renderManual();toast('VK API: '+(MANUAL_ONLINE[r.state.online]||r.state.online),r.state.online!=='valid')}catch(e){toast(e.message,true)}finally{renderManual()}});
++$('manualSave').addEventListener('click',async()=>{const input=$('manualTokenInput');const token=input.value.trim();if(!token){toast('Вставьте свой access token или ссылку oauth.vk.com/blank.html',true);return}const b=$('manualSave');b.disabled=true;try{const r=await req(vkAccountPath('/vk/manual/save'),'POST',{token});state.manualVk=r.state;renderManual();toast('Токен сохранён локально. Действительность в VK не проверена.')}catch(e){if(e.data&&e.data.state){state.manualVk=e.data.state;renderManual()}toast('Токен не сохранён: '+e.message,true)}finally{input.value='';b.disabled=false}});
++$('manualDelete').addEventListener('click',async()=>{if(!confirm('Удалить токен ручного режима? Токен Авто ВК не затрагивается.'))return;try{const r=await req(vkAccountPath('/vk/manual/delete'),'POST');state.manualVk=r.state;renderManual();toast('Токен ручного режима удалён')}catch(e){toast(e.message,true)}});
++$('manualCheck').addEventListener('click',async()=>{if(!confirm('Отправить один запрос account.getAppPermissions в VK API с вашим токеном?'))return;const b=$('manualCheck');b.disabled=true;try{const r=await req(vkAccountPath('/vk/manual/check'),'POST');state.manualVk=r.state;renderManual();toast('VK API: '+(MANUAL_ONLINE[r.state.online]||r.state.online),r.state.online!=='valid')}catch(e){toast(e.message,true)}finally{renderManual()}});
+ $('workers').addEventListener('input',()=>{$('workersValue').textContent=$('workers').value});
+ $('autoApiWorkers').addEventListener('input',()=>{$('autoApiWorkersValue').textContent=$('autoApiWorkers').value});
+ function settingsPayload(){const s={...(state.settings||{})};s.authMode=$('authMode').value||'manual';s.autoApiWorkers=Math.max(9,Math.min(27,Number.parseInt($('autoApiWorkers').value,10)||9));s.workers=Math.max(9,Math.min(127,Number.parseInt($('workers').value,10)||9));s.vkHashes=(state.settings&&typeof state.settings.vkHashes==='string')?state.settings.vkHashes:'';s.obfs=$('obfs').value;s.fingerprint=$('fingerprint').value;s.turnTransport=$('turnTransport').value;s.captchaMode=$('captchaMode').value;s.vkAuthMode=$('vkAuthMode').value;s.clientIds=$('clientIds').value.trim();s.directDomains=$('directDomains').value.trim();s.directIPs=$('directIPs').value.trim();s.allowHashRedistribution=$('allowHashRedistribution').checked;s.validateVkHashes=$('validateVkHashes').checked;return s;}
+--- a/controller/headless_main.go
++++ b/controller/headless_main.go
+@@ -1035,11 +1035,16 @@
+ 	return sharedSingBoxManager
+ }
+ 
+-func apiHandler(app *App) http.Handler { return apiHandlerWithSingBox(app, defaultSingBoxManager()) }
+-
+-func apiHandlerWithSingBox(app *App, singBox *SingBoxManager) http.Handler {
++func apiHandler(app *App) http.Handler {
++	return apiHandlerWithSingBox(app, defaultSingBoxManager(), true)
++}
++
++func apiHandlerWithSingBox(app *App, singBox *SingBoxManager, production ...bool) http.Handler {
+ 	mux := http.NewServeMux()
+-	registerVKBrowser(mux, app)
++	vk := registerVKBrowser(mux, app)
++	if len(production) != 0 && production[0] {
++		vkBrowser = vk
++	}
+ 	registerCoreHealth(mux, app, singBox)
+ 
+ 	mux.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) {
+@@ -1228,6 +1233,11 @@
+ 		if !method(w, r, http.MethodPost) {
+ 			return
+ 		}
++		unlock, ok := lockVKAccountRequest(vk, w, r)
++		if !ok {
++			return
++		}
++		defer unlock()
+ 		var body connectBody
+ 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+ 			http.Error(w, "bad json", http.StatusBadRequest)
+@@ -1255,6 +1265,11 @@
+ 		if !method(w, r, http.MethodPost) {
+ 			return
+ 		}
++		unlock, ok := lockVKAccountRequest(vk, w, r)
++		if !ok {
++			return
++		}
++		defer unlock()
+ 		var body connectBody
+ 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+ 			http.Error(w, "bad json", http.StatusBadRequest)
+@@ -1761,14 +1776,11 @@
+ 		if !method(w, r, http.MethodPost) {
+ 			return
+ 		}
+-		if vkBrowser != nil {
+-			unlock, ok := vkBrowser.manualTokenAccess()
+-			if !ok {
+-				http.Error(w, "Сначала закройте браузерный сеанс VK", http.StatusConflict)
+-				return
+-			}
+-			defer unlock()
+-		}
++		unlock, ok := lockVKAccountRequest(vk, w, r)
++		if !ok {
++			return
++		}
++		defer unlock()
+ 		if !privateClient(r) {
+ 			http.Error(w, "forbidden", http.StatusForbidden)
+ 			return
+@@ -1792,14 +1804,11 @@
+ 		if !method(w, r, http.MethodPost) {
+ 			return
+ 		}
+-		if vkBrowser != nil {
+-			unlock, ok := vkBrowser.manualTokenAccess()
+-			if !ok {
+-				http.Error(w, "Сначала закройте браузерный сеанс VK", http.StatusConflict)
+-				return
+-			}
+-			defer unlock()
+-		}
++		unlock, ok := lockVKAccountRequest(vk, w, r)
++		if !ok {
++			return
++		}
++		defer unlock()
+ 		writeJSON(w, map[string]bool{"ok": app.DeleteVKToken()})
+ 	})
+ 	mux.HandleFunc("/vk/validate", func(w http.ResponseWriter, r *http.Request) {
+@@ -1819,14 +1828,11 @@
+ 		if !method(w, r, http.MethodPost) {
+ 			return
+ 		}
+-		if vkBrowser != nil {
+-			unlock, ok := vkBrowser.manualTokenAccess()
+-			if !ok {
+-				http.Error(w, "Сначала закройте браузерный сеанс VK", http.StatusConflict)
+-				return
+-			}
+-			defer unlock()
+-		}
++		unlock, ok := lockVKAccountRequest(vk, w, r)
++		if !ok {
++			return
++		}
++		defer unlock()
+ 		if !privateClient(r) {
+ 			http.Error(w, "forbidden", http.StatusForbidden)
+ 			return
+@@ -1852,14 +1858,11 @@
+ 		if !method(w, r, http.MethodPost) {
+ 			return
+ 		}
+-		if vkBrowser != nil {
+-			unlock, ok := vkBrowser.manualTokenAccess()
+-			if !ok {
+-				http.Error(w, "Сначала закройте браузерный сеанс VK", http.StatusConflict)
+-				return
+-			}
+-			defer unlock()
+-		}
++		unlock, ok := lockVKAccountRequest(vk, w, r)
++		if !ok {
++			return
++		}
++		defer unlock()
+ 		if !privateClient(r) {
+ 			http.Error(w, "forbidden", http.StatusForbidden)
+ 			return
+@@ -1875,6 +1878,11 @@
+ 		if !method(w, r, http.MethodPost) {
+ 			return
+ 		}
++		unlock, ok := lockVKAccountRequest(vk, w, r)
++		if !ok {
++			return
++		}
++		defer unlock()
+ 		if !privateClient(r) {
+ 			http.Error(w, "forbidden", http.StatusForbidden)
+ 			return
+--- a/controller/vk_browser_linux.go
++++ b/controller/vk_browser_linux.go
+@@ -28,13 +28,14 @@
+ 
+ 	"golang.org/x/sys/unix"
+ 
++	libs "lalune-desktop/Libs"
+ 	vkidoauth "lalune-desktop/vkidoauth"
+ )
+ 
+ //go:embed vk-browser-runtime.py
+ var vkBrowserRuntime string
+ 
+-const vkBrowserLifetime = 5 * time.Minute // explicit token action
++const vkBrowserLifetime = 5 * time.Minute    // explicit token action
+ const vkLoginBrowserLifetime = 2 * time.Hour // ordinary owner browsing
+ const vkManualCopyLifetime = 60 * time.Second
+ const vkPublicWebsite = "https://m.vk.ru/login"
+@@ -50,6 +51,7 @@
+ 	Action          string `json:"action"`
+ 	PageLoading     bool   `json:"pageLoading"`
+ 	ManualCopyReady bool   `json:"manualCopyReady,omitempty"`
++	Account         int    `json:"account"`
+ }
+ type vkBrowserSession struct {
+ 	vkBrowserState
+@@ -67,6 +69,8 @@
+ 	mu            sync.Mutex
+ 	active        *vkBrowserSession
+ 	auth          *panelSessionAuth
++	core          *libs.AppCore
++	tunnelBusy    func() bool
+ 	oauth         *vkidoauth.Manager
+ 	oauthConfig   vkidoauth.Config
+ 	callsApproved bool
+@@ -74,9 +78,9 @@
+ 	save          func(string) error
+ 	complete      func(context.Context, string, url.Values) (vkidoauth.Result, error)
+ 	// Runtime injection belongs to tests only; no API can set it.
+-	fixturePage bool
+-	run         func(context.Context, *vkBrowserSession, string, chan<- vkBrowserEvent) error
+-	lifetime    time.Duration
++	fixturePage   bool
++	run           func(context.Context, *vkBrowserSession, string, chan<- vkBrowserEvent) error
++	lifetime      time.Duration
+ 	loginLifetime time.Duration
+ }
+ type vkBrowserEvent struct {
+@@ -99,6 +103,7 @@
+ 	m.run = m.runSystemd
+ 	return m
+ }
++
+ // normalizeVKScope returns the canonical, space-separated scope list. Every
+ // item must be a plain identifier; duplicates, empty input and unusual
+ // characters are rejected so an approval cannot silently cover a wider list.
+@@ -186,7 +191,7 @@
+ 
+ // Login is always login-only. Only a separate, explicit token action may
+ // begin the registered and approved OAuth flow. Both use the same profile.
+-func (m *vkBrowserManager) beginForAction(owner, source, action string) (vkBrowserState, error) {
++func (m *vkBrowserManager) beginForAction(owner, source, action string, account ...string) (vkBrowserState, error) {
+ 	if action != "login" && action != "token" {
+ 		return vkBrowserState{}, errors.New("Неизвестное действие VK")
+ 	}
+@@ -198,9 +203,16 @@
+ 	}
+ 	m.mu.Lock()
+ 	defer m.mu.Unlock()
++	slot, err := m.accountSlot(account)
++	if err != nil {
++		return vkBrowserState{}, err
++	}
+ 	if m.active != nil {
+ 		select {
+ 		case <-m.active.done:
++			if m.active.ManualCopyReady && time.Now().Before(m.active.manualCopyDeadline) {
++				return vkBrowserState{}, errors.New("Сначала завершите получение токена или закройте окно VK")
++			}
+ 			m.clearManualResultLocked(m.active)
+ 		default:
+ 			return vkBrowserState{}, errors.New("Браузерный сеанс уже открыт. Закройте его перед повторным входом.")
+@@ -222,7 +234,7 @@
+ 		liveFor -= 3 * time.Second
+ 	}
+ 	ctx, cancel := context.WithTimeout(context.Background(), liveFor)
+-	s := &vkBrowserSession{vkBrowserState: vkBrowserState{ID: id, State: "starting", Message: "Запуск браузера…", Expires: time.Now().Add(lifetime).UnixMilli(), OAuthConfigured: m.oauth != nil, Phase: "login", Source: source, Action: action}, owner: owner, unit: "csqtt-vk-" + id, done: make(chan struct{}), cancel: cancel, lastSeen: time.Now()}
++	s := &vkBrowserSession{vkBrowserState: vkBrowserState{ID: id, State: "starting", Message: "Запуск браузера…", Expires: time.Now().Add(lifetime).UnixMilli(), OAuthConfigured: m.oauth != nil, Phase: "login", Source: source, Action: action, Account: slot}, owner: owner, unit: "csqtt-vk-" + id, done: make(chan struct{}), cancel: cancel, lastSeen: time.Now()}
+ 	s.socket = filepath.Join("/run", s.unit, "ws.sock")
+ 	authURL := vkPublicWebsite
+ 	if m.fixturePage {
+@@ -477,7 +489,7 @@
+ // Fixed names, not supplied by the browser or derived from a token. The two
+ // authorization modes have separate owner-only profiles. systemd manages the
+ // dynamic UID and mounts StateDirectory into RootDirectory.
+-func vkBrowserProfileProperties(source string) ([]string, error) {
++func vkBrowserProfileProperties(source string, account ...int) ([]string, error) {
+ 	var suffix string
+ 	switch source {
+ 	case "autoVk":
+@@ -486,6 +498,12 @@
+ 		suffix = "manual"
+ 	default:
+ 		return nil, errors.New("unknown browser profile")
++	}
++	if len(account) != 0 && account[0] != 0 && account[0] != 1 {
++		if account[0] != 2 {
++			return nil, errors.New("unknown browser account")
++		}
++		suffix += "-2"
+ 	}
+ 	return []string{"--property=User=csqtt-vk-" + suffix,
+ 		"--property=StateDirectory=csqtt-core-vk-" + suffix,
+@@ -550,7 +568,7 @@
+ 		args = append(args, vkBrowserAffinityProperties(allowed)...)
+ 	}
+ 	if !m.fixturePage {
+-		properties, err := vkBrowserProfileProperties(s.Source)
++		properties, err := vkBrowserProfileProperties(s.Source, s.Account)
+ 		if err != nil {
+ 			return err
+ 		}
+@@ -725,19 +743,23 @@
+ // Clear local browser data only, not the separately stored access token.
+ // Run as the same dynamic user in the same private state directory. The lock
+ // also refuses an orphan worker after a controller crash.
+-func (m *vkBrowserManager) clearBrowserProfile(ctx context.Context, source string) error {
++func (m *vkBrowserManager) clearBrowserProfile(ctx context.Context, source string, account ...string) error {
+ 	if m.fixturePage || !filepath.IsAbs(m.rootfs) {
+ 		return errors.New("browser profile unavailable")
+-	}
+-	properties, err := vkBrowserProfileProperties(source)
+-	if err != nil {
+-		return err
+ 	}
+ 	unlock, ok := m.manualTokenAccess()
+ 	if !ok {
+ 		return errors.New("Сначала закройте браузерный сеанс VK")
+ 	}
+ 	defer unlock()
++	slot, err := m.accountSlot(account)
++	if err != nil {
++		return err
++	}
++	properties, err := vkBrowserProfileProperties(source, slot)
++	if err != nil {
++		return err
++	}
+ 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+ 	defer cancel()
+ 	args := []string{"--quiet", "--wait", "--pipe", "--collect",
+@@ -765,7 +787,7 @@
+ 	if err := cmd.Run(); err != nil {
+ 		return errors.New("Не удалось очистить профиль браузера. Закройте браузер и повторите.")
+ 	}
+-	if m.active != nil && m.active.Source == source {
++	if m.active != nil && m.active.Source == source && (m.active.Account == slot || m.active.Account == 0) {
+ 		m.clearManualResultLocked(m.active)
+ 	}
+ 	return nil
+@@ -792,12 +814,16 @@
+ 			http.StripPrefix("/vk/browser/assets/", http.FileServer(http.FS(assets))).ServeHTTP(w, r)
+ 			return
+ 		}
++		if r.URL.Path == "/vk/browser/accounts" {
++			m.handleAccounts(w, r)
++			return
++		}
+ 		if r.URL.Path == "/vk/browser/clear-profile" {
+ 			if !method(w, r, http.MethodPost) {
+ 				return
+ 			}
+ 			source := r.URL.Query().Get("source")
+-			if err := m.clearBrowserProfile(r.Context(), source); err != nil {
++			if err := m.clearBrowserProfile(r.Context(), source, r.URL.Query().Get("account")); err != nil {
+ 				w.WriteHeader(http.StatusConflict)
+ 				writeJSON(w, map[string]string{"error": err.Error()})
+ 				return
+@@ -825,7 +851,7 @@
+ 				http.Error(w, "Неизвестное действие VK", http.StatusBadRequest)
+ 				return
+ 			}
+-			state, err := m.beginForAction(owner, source, action)
++			state, err := m.beginForAction(owner, source, action, r.URL.Query().Get("account"))
+ 			if err != nil {
+ 				w.WriteHeader(409)
+ 				writeJSON(w, map[string]string{"error": err.Error()})
+@@ -920,20 +946,27 @@
+ 
+ }
+ 
+-var vkBrowserOnce sync.Once
+ var vkBrowser *vkBrowserManager
+ 
+-func registerVKBrowser(mux *http.ServeMux, app *App) {
++func registerVKBrowser(mux *http.ServeMux, app *App) *vkBrowserManager {
+ 	if app == nil || app.core == nil {
+ 		mux.HandleFunc("/vk/browser/", func(w http.ResponseWriter, r *http.Request) {
+ 			http.Error(w, "Ядро панели недоступно", http.StatusServiceUnavailable)
+ 		})
+-		return
+-	}
+-	vkBrowserOnce.Do(func() {
+-		vkBrowser = newVKBrowserManager(sharedPanelAuth, app.core.SaveVKTokenInput)
+-	})
+-	mux.Handle("/vk/browser/", vkBrowser.handler())
++		return nil
++	}
++	m := newVKBrowserManager(sharedPanelAuth, app.core.SaveVKTokenInput)
++	m.core = app.core
++	m.tunnelBusy = func() bool {
++		if app.runner == nil {
++			return false
++		}
++		app.runner.lifecycleMu.Lock()
++		defer app.runner.lifecycleMu.Unlock()
++		return app.runner.starting || app.runner.activePID != 0
++	}
++	mux.Handle("/vk/browser/", m.handler())
++	return m
+ }
+ 
+ func vkBrowserAvailableMiB() int64 {
+@@ -992,6 +1025,11 @@
+ 	if m.active != nil {
+ 		select {
+ 		case <-m.active.done:
++			if !m.active.ManualCopyReady || !time.Now().Before(m.active.manualCopyDeadline) {
++				break
++			}
++			m.mu.Unlock()
++			return func() {}, false
+ 		default:
+ 			m.mu.Unlock()
+ 			return func() {}, false
+@@ -999,3 +1037,111 @@
+ 	}
+ 	return m.mu.Unlock, true
+ }
++
++// A stale tab must never redirect a token or browser action to another account.
++func (m *vkBrowserManager) accountSlot(expected []string) (int, error) {
++	slot := 1
++	if m.core != nil {
++		s, err := m.core.VKAccountState()
++		if err != nil {
++			return 0, err
++		}
++		slot = s.Active
++	}
++	if len(expected) != 0 && expected[0] != strconv.Itoa(slot) && (expected[0] != "" || slot != 1) {
++		return 0, errors.New("Активный аккаунт VK изменился. Обновите страницу.")
++	}
++	return slot, nil
++}
++
++func (m *vkBrowserManager) handleAccounts(w http.ResponseWriter, r *http.Request) {
++	fail := func(code int, msg string) {
++		w.Header().Set("Content-Type", "application/json")
++		w.WriteHeader(code)
++		writeJSON(w, map[string]string{"error": msg})
++	}
++	w.Header().Set("Cache-Control", "no-store")
++	if m.core == nil {
++		fail(503, "Аккаунты VK недоступны")
++		return
++	}
++	if r.Method == http.MethodPost {
++		if !privateClient(r) || !manualCopyTransportOK(r) {
++			fail(403, "Для выбора аккаунта откройте защищённую панель")
++			return
++		}
++		var in struct {
++			Slot int  `json:"slot"`
++			Add  bool `json:"add"`
++		}
++		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
++		d.DisallowUnknownFields()
++		if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF {
++			fail(400, "Некорректный выбор аккаунта")
++			return
++		}
++		unlock, ok := m.manualTokenAccess()
++		if !ok {
++			fail(409, "Сначала закройте окно VK и завершите получение токена")
++			return
++		}
++		defer unlock()
++		if m.tunnelBusy != nil && m.tunnelBusy() {
++			fail(409, "Сначала дождитесь остановки клиента")
++			return
++		}
++		if _, err := m.core.SelectVKAccount(in.Slot, in.Add); err != nil {
++			fail(409, err.Error())
++			return
++		}
++	} else if !method(w, r, http.MethodGet) {
++		return
++	}
++	state, err := m.core.VKAccountState()
++	if err != nil {
++		fail(409, err.Error())
++		return
++	}
++	type card struct {
++		Slot   int  `json:"slot"`
++		Manual bool `json:"manualProfile"`
++		Auto   bool `json:"autoProfile"`
++	}
++	out := struct {
++		libs.VKAccounts
++		Accounts    []card `json:"accounts"`
++		TokenAction bool   `json:"tokenAction"`
++	}{
++		VKAccounts: state, Accounts: []card{}, TokenAction: m.tokenActionAvailable(),
++	}
++	// Only lstat fixed roots; never read provider sessions or browser files.
++	exists := func(name string) bool {
++		s, err := os.Lstat(filepath.Join("/var/lib/private", name, "profile"))
++		return err == nil && s.IsDir() && s.Mode().Perm()&0077 == 0
++	}
++	out.Accounts = append(out.Accounts, card{1, exists("csqtt-core-vk-manual"), exists("csqtt-core-vk-auto")})
++	if state.Second {
++		out.Accounts = append(out.Accounts, card{2, exists("csqtt-core-vk-manual-2"), exists("csqtt-core-vk-auto-2")})
++	}
++	writeJSON(w, out)
++}
++
++// The browser lock serializes explicit token writes/diagnostics and tunnel
++// initiation with account switches. Compatibility endpoints without a slot
++// are restricted to the legacy first account.
++func lockVKAccountRequest(vkBrowser *vkBrowserManager, w http.ResponseWriter, r *http.Request) (func(), bool) {
++	if vkBrowser == nil {
++		return func() {}, true
++	}
++	unlock, ok := vkBrowser.manualTokenAccess()
++	if !ok {
++		http.Error(w, "Сначала закройте окно VK и завершите получение токена", http.StatusConflict)
++		return func() {}, false
++	}
++	if _, err := vkBrowser.accountSlot([]string{r.URL.Query().Get("account")}); err != nil {
++		unlock()
++		http.Error(w, err.Error(), http.StatusConflict)
++		return func() {}, false
++	}
++	return unlock, true
++}
+--- /dev/null
++++ b/controller/Libs/vkaccounts.go
+@@ -0,0 +1,95 @@
++package libs
++
++import (
++	"encoding/json"
++	"errors"
++	"io"
++	"os"
++	"path/filepath"
++)
++
++// Only two fixed paths are possible. Slot one remains byte-for-byte compatible
++// with earlier controllers. A corrupt selector must not fall back to slot one.
++type VKAccounts struct {
++	Active int  `json:"active"`
++	Second bool `json:"second"`
++}
++
++const vkAccountsFile = "vk-accounts.json"
++
++func (a *AppCore) VKAccountState() (VKAccounts, error) {
++	defaultState := VKAccounts{Active: 1}
++	if a.appDir == "" {
++		return defaultState, nil
++	}
++	path := filepath.Join(a.appDir, vkAccountsFile)
++	st, err := os.Lstat(path)
++	if os.IsNotExist(err) {
++		return defaultState, nil
++	}
++	invalid := errors.New("Не удалось прочитать защищённый выбор аккаунта VK")
++	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Size() > 1024 {
++		return VKAccounts{}, invalid
++	}
++	f, err := os.Open(path)
++	if err != nil {
++		return VKAccounts{}, invalid
++	}
++	defer f.Close()
++	dec := json.NewDecoder(io.LimitReader(f, 1024))
++	dec.DisallowUnknownFields()
++	var state VKAccounts
++	if dec.Decode(&state) != nil || dec.Decode(new(any)) != io.EOF ||
++		(state.Active != 1 && (state.Active != 2 || !state.Second)) {
++		return VKAccounts{}, invalid
++	}
++	return state, nil
++}
++
++func (a *AppCore) SelectVKAccount(slot int, add bool) (VKAccounts, error) {
++	a.vkSelectionMu.Lock()
++	defer a.vkSelectionMu.Unlock()
++	state, err := a.VKAccountState()
++	if err != nil {
++		return state, err
++	}
++	if slot < 1 || slot > 2 || (add && slot != 2) || (slot == 2 && !add && !state.Second) {
++		return state, errors.New("Аккаунт VK недоступен")
++	}
++	if a.vkStarting || a.IsConnected() {
++		return state, errors.New("Сначала отключите туннель и дождитесь завершения операции")
++	}
++	state.Active, state.Second = slot, state.Second || add
++	if a.appDir == "" {
++		return VKAccounts{}, errors.New("Каталог состояния VK не настроен")
++	}
++	f, err := os.CreateTemp(a.appDir, ".vk-accounts-*")
++	if err != nil {
++		return VKAccounts{}, errors.New("Не удалось сохранить выбор аккаунта VK")
++	}
++	defer os.Remove(f.Name())
++	err = json.NewEncoder(f).Encode(state)
++	if err == nil {
++		err = f.Sync()
++	}
++	closeErr := f.Close()
++	if err != nil || closeErr != nil || os.Rename(f.Name(), filepath.Join(a.appDir, vkAccountsFile)) != nil {
++		return VKAccounts{}, errors.New("Не удалось сохранить выбор аккаунта VK")
++	}
++	if dir, err := os.Open(a.appDir); err == nil {
++		_ = dir.Sync()
++		_ = dir.Close()
++	}
++	return state, nil
++}
++
++func (a *AppCore) activeVKPath(primary, secondary string) string {
++	state, err := a.VKAccountState()
++	if err != nil {
++		return ""
++	}
++	if state.Active == 2 {
++		return filepath.Join(a.appDir, secondary)
++	}
++	return filepath.Join(a.appDir, primary)
++}
+--- /dev/null
++++ b/controller/Libs/vkaccounts_test.go
+@@ -0,0 +1,88 @@
++package libs
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestVKAccountsLegacyAndIsolatedTokens(t *testing.T) {
++	dir := t.TempDir()
++	a := &AppCore{appDir: dir}
++	st, err := a.VKAccountState()
++	if err != nil || st.Active != 1 || st.Second {
++		t.Fatal(st, err)
++	}
++	if err = a.SaveManualVKToken(fixManualToken); err != nil {
++		t.Fatal(err)
++	}
++	if err = a.SaveVKTokenInput(fixAutoVkToken); err != nil {
++		t.Fatal(err)
++	}
++	if _, err = a.SelectVKAccount(2, false); err == nil {
++		t.Fatal("unconfigured slot selected")
++	}
++	if _, err = a.SelectVKAccount(2, true); err != nil {
++		t.Fatal(err)
++	}
++	if a.HasVKToken() || a.ManualVKState().Present {
++		t.Fatal("slot 2 fell back to slot 1")
++	}
++	if err = a.SaveManualVKToken(fixManualToken2); err != nil {
++		t.Fatal(err)
++	}
++	auto2 := fixAutoVkToken + "-account2"
++	if err = a.SaveVKTokenInput(auto2); err != nil {
++		t.Fatal(err)
++	}
++	reopened := &AppCore{appDir: dir}
++	if got := reopened.ReadTokenFromFile(); got != auto2 {
++		t.Fatal("wrong reopened Auto VK account")
++	}
++	if rec, err := reopened.readManualVKRecord(); err != nil || rec.Token != fixManualToken2 {
++		t.Fatal("wrong reopened Manual VK account", err)
++	}
++	for _, name := range []string{"vk-accounts.json", "vk-token-account2.json", "manual-vk-token-account2.json"} {
++		st, err := os.Stat(filepath.Join(dir, name))
++		if err != nil || st.Mode().Perm() != 0600 {
++			t.Fatal("insecure file:", name, err)
++		}
++	}
++	if err := a.DeleteManualVKToken(); err != nil {
++		t.Fatal(err)
++	}
++	if a.ManualVKState().Present || a.ReadTokenFromFile() != auto2 {
++		t.Fatal("cross-mode deletion")
++	}
++	if _, err := a.SelectVKAccount(1, false); err != nil {
++		t.Fatal(err)
++	}
++	if rec, err := a.readManualVKRecord(); err != nil || rec.Token != fixManualToken || a.ReadTokenFromFile() != fixAutoVkToken {
++		t.Fatal("slot one changed", err)
++	}
++}
++
++func TestVKAccountsRefuseBusyOrCorruptSelection(t *testing.T) {
++	a := &AppCore{appDir: t.TempDir()}
++	a.vkStarting = true
++	if _, err := a.SelectVKAccount(2, true); err == nil {
++		t.Fatal("switch during startup")
++	}
++	a.vkStarting = false
++	a.SetConnected(true)
++	if _, err := a.SelectVKAccount(2, true); err == nil {
++		t.Fatal("switch during tunnel")
++	}
++	a.SetConnected(false)
++	if err := a.SaveVKTokenInput(fixAutoVkToken); err != nil {
++		t.Fatal(err)
++	}
++	for _, bad := range []string{`{"active":2,"second":false}`, `{"active":../../bad}`, `{"active":1,"second":false} {}`} {
++		if err := os.WriteFile(filepath.Join(a.appDir, vkAccountsFile), []byte(bad), 0600); err != nil {
++			t.Fatal(err)
++		}
++		if a.ReadTokenFromFile() != "" || a.SaveManualVKToken(fixManualToken) == nil || a.SaveVKTokenInput(fixAutoVkToken) == nil {
++			t.Fatal("corrupt selector fell back or wrote a token")
++		}
++	}
++}
+--- /dev/null
++++ b/controller/vk_accounts_linux_test.go
+@@ -0,0 +1,82 @@
++package main
++
++import (
++	"context"
++	"net/http"
++	"net/http/httptest"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	libs "lalune-desktop/Libs"
++)
++
++func TestVKAccountsBrowserSessionAndHTTPGuards(t *testing.T) {
++	t.Setenv("HOME", t.TempDir())
++	a := libs.NewAppCore()
++	a.Startup(context.Background())
++	m, owner := browserFixture(t)
++	m.core = a
++	h := m.handler()
++	call := func(method, path, body string, authorized, sameOrigin bool) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, "https://panel.test"+path, strings.NewReader(body))
++		r.RemoteAddr = "127.0.0.1:1234"
++		if sameOrigin {
++			r.Header.Set("Origin", "https://panel.test")
++		} else {
++			r.Header.Set("Origin", "https://other.test")
++		}
++		if authorized {
++			r.AddCookie(&http.Cookie{Name: panelSessionCookie(r), Value: owner})
++		}
++		w := httptest.NewRecorder()
++		h.ServeHTTP(w, r)
++		return w
++	}
++	path := "/vk/browser/accounts"
++	if w := call("GET", path, "", false, true); w.Code != 401 {
++		t.Fatalf("anonymous %d", w.Code)
++	}
++	// browserFixture uses the normalized storage key directly, so associate the
++	// realistic HTTPS cookie before exercising authorized browser routes.
++	r := httptest.NewRequest("GET", "https://panel.test/", nil)
++	key := panelSessionStorageKey(r, owner)
++	m.auth.sessions[key] = time.Now().Add(time.Hour)
++	if w := call("POST", path, `{"slot":2,"add":true}`, true, false); w.Code != 403 {
++		t.Fatalf("foreign Origin %d", w.Code)
++	}
++	if w := call("POST", path, `{"slot":2,"add":true}`, true, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"active":2`) {
++		t.Fatalf("add %d %s", w.Code, w.Body.String())
++	}
++	if w := call("POST", "/vk/browser/start?source=manual&account=1", "", true, true); w.Code != 409 {
++		t.Fatalf("stale tab %d", w.Code)
++	}
++	if w := call("POST", "/vk/browser/start?source=manual&account=2&action=token", "", true, true); w.Code != 409 {
++		t.Fatalf("unapproved token action %d", w.Code)
++	}
++	state, err := m.beginForAction(key, "manual", "login", "2")
++	if err != nil || state.Account != 2 {
++		t.Fatal(state, err)
++	}
++	if w := call("POST", path, `{"slot":1}`, true, true); w.Code != 409 {
++		t.Fatalf("switch while worker active %d", w.Code)
++	}
++	m.stop(key, state.ID)
++	<-m.active.done
++	if w := call("POST", path, `{"slot":1}`, true, true); w.Code != 200 {
++		t.Fatalf("switch %d %s", w.Code, w.Body.String())
++	}
++	for _, tc := range []struct {
++		source string
++		slot   int
++		name   string
++	}{
++		{"manual", 1, "csqtt-core-vk-manual"}, {"manual", 2, "csqtt-core-vk-manual-2"}, {"autoVk", 1, "csqtt-core-vk-auto"}, {"autoVk", 2, "csqtt-core-vk-auto-2"},
++	} {
++		got, err := vkBrowserProfileProperties(tc.source, tc.slot)
++		if err != nil || !slices.Contains(got, "--property=StateDirectory="+tc.name) || !slices.Contains(got, "--property=StateDirectoryMode=0700") {
++			t.Fatal(got, err)
++		}
++	}
++}

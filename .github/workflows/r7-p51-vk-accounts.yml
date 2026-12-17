@@ -1,0 +1,61 @@
+name: CSQTT Core VK account isolation
+on:
+  push:
+    branches: [fix/r7-p51-vk-accounts-20261217]
+    paths: ['ci/r7-p51-vk-accounts/**', '.github/workflows/r7-p51-vk-accounts.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  controller-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash ci/r7-p51-vk-accounts/reconstruct.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: candidate/controller/go.sum
+      - name: Native ARM64 acceptance and build
+        working-directory: candidate/controller
+        run: |
+          set -o pipefail
+          test "$(uname -m)" = aarch64
+          go test -count=1 -timeout=12m ./... 2>&1 | tee ../../dist/vk-account-controller.log
+          go build -trimpath -ldflags="-s -w -X main.buildCommit=$GITHUB_SHA -X main.buildRunID=$GITHUB_RUN_ID -X main.buildRunNumber=$GITHUB_RUN_NUMBER -X main.buildDate=$(date -u +%FT%TZ) -X main.buildBranch=$GITHUB_REF_NAME" -o ../../dist/csqtt-core-headless-linux-arm64 .
+          cd ../../dist
+          sha256sum csqtt-core-headless-linux-arm64 > VK-ACCOUNTS-SHA256SUMS
+          sha256sum -c VK-ACCOUNTS-SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vk-accounts-arm64-candidate
+          path: |
+            dist/csqtt-core-headless-linux-arm64
+            dist/VK-ACCOUNTS-SHA256SUMS
+            dist/vk-account-controller.log
+          retention-days: 7
+  panel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash ci/r7-p51-vk-accounts/reconstruct.sh
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install playwright==1.51.0
+          .venv/bin/python -m playwright install --with-deps chromium
+      - run: |
+          .venv/bin/python ci/r7-p51-vk-accounts/test_cards.py candidate/controller/frontend/index.html
+          .venv/bin/python ci/r7-p51-vk-browsing/test_paste.py candidate/controller/frontend/index.html
+  private-profile-lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          bash -n ci/r7-p4/packaging/install-csqtt-core.sh
+          sudo python3 ci/r7-p4/tests/test_webkit_lifecycle.py

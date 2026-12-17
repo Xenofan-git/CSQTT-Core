@@ -17,7 +17,7 @@ import tempfile
 VLIB = Path("/var/lib")
 PRIVATE = VLIB / "private"
 ROOTFS = Path("/opt/csqtt-core/browser/rootfs")
-NAMES = ("csqtt-core-vk-auto", "csqtt-core-vk-manual")
+NAMES = ("csqtt-core-vk-auto", "csqtt-core-vk-manual", "csqtt-core-vk-auto-2", "csqtt-core-vk-manual-2")
 PIN = "664dafc082eaa50e6ca4f6cd554368529bca301e65385425ab5189e18437fc59"
 MARKER = ".csqtt-r7-p4-rootfs-sha256"
 REQUIRED = ("usr/bin/Xvfb", "usr/bin/x11vnc", "usr/bin/python3")
