@@ -186,3 +186,20 @@
  	if m.active != nil {
  		select {
  		case <-m.active.done:
+--- a/controller/vk_browser_r7p5_linux_test.go
++++ b/controller/vk_browser_r7p5_linux_test.go
+@@ -75,6 +75,14 @@
+ 			m.auth.mu.Unlock()
+ 
+ 			w := r7p5Request(m, "POST", "/vk/browser/start?source="+source+"&action=token", owner, "http://panel", "127.0.0.1:1000")
++			if source == "autoVk" {
++				// Auto VK uses the protected settings flow: legacy raw copy is
++				// denied before launching a browser; Manual keeps all guards.
++				if w.Code != 409 || m.active != nil || strings.Contains(w.Body.String(), r7p5SyntheticToken) {
++					t.Fatalf("legacy Auto VK raw copy was not refused: %d", w.Code)
++				}
++				return
++			}
+ 			var st vkBrowserState
+ 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &st) != nil || st.Action != "token" || st.Source != source {
+ 				t.Fatalf("token start: %d %s", w.Code, w.Body.String())

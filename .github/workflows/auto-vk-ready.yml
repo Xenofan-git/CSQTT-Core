@@ -34,6 +34,7 @@ jobs:
           go build -trimpath -buildvcs=false -ldflags="$flags" -o ../../dist/csqtt-core-headless-linux-arm64 .
           go build -trimpath -buildvcs=false -ldflags="$flags" -o ../../dist/rebuild .
           cmp ../../dist/csqtt-core-headless-linux-arm64 ../../dist/rebuild
+          sudo unshare --net bash ../../ci/auto-vk-ready/test_service.sh ../../dist/csqtt-core-headless-linux-arm64 | tee ../../dist/arm64-service-tests.log
           cd ../..
           cp ci/auto-vk-ready/README-RU.md dist/
           git archive --format=tar "$GITHUB_SHA" | gzip -n > dist/CSQTT-Core-Auto-VK-source.tar.gz
