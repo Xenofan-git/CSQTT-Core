@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run only inside a dedicated network namespace, with no egress.
-set -euo pipefail
+set -Eeuo pipefail
 trap 'printf "ARM64 smoke assertion failed on line %s\n" "$LINENO" >&2' ERR
 binary="$(readlink -f "$1")"
 work="$(mktemp -d)"
@@ -28,7 +28,7 @@ stop(){ kill "$pid"; wait "$pid"; pid=''; }
 base=https://127.0.0.1:1063
 curl_panel(){ curl --noproxy '*' --cacert "$work/cert.pem" -sS "$@"; }
 login(){
- code="$(curl_panel -c "$work/cookie" -o /dev/null -w '%{http_code}' -H "Origin: $base" --data "username=admin&password=$LALUNE_PANEL_PASSWORD" "$base/login")"
+ code="$(curl_panel -c "$work/cookie" -o /dev/null -w '%{http_code}' -H "Origin: $base" --data "username=admin&password=$LALUNE_PANEL_PASSWORD" "$base/auth/login")"
  test "$code" = 303
 }
 start
