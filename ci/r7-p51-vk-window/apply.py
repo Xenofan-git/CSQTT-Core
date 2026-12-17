@@ -28,6 +28,7 @@ css= """
  border-radius:999px;font-size:14px;line-height:1.25;white-space:normal;
  overflow-wrap:anywhere;display:flex;align-items:center;justify-content:center;text-align:center;
 }
+#page-settings .tunnel-session-actions>:is(#saveVkSettings,#checkVkCalls){width:100%;min-width:0;max-width:100%;flex:none}
 #page-settings .manual-token .manual-actions>button:nth-child(4){grid-column:2/span 2}
 #page-settings .manual-token .manual-actions>button:nth-child(5){grid-column:4/span 2}
 @media(max-width:700px){
