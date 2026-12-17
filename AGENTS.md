@@ -294,3 +294,6 @@ coverage on the card entry point.
 
 ## 2026-12-17 — CHATGPT_DOT_VK_BROWSER_TEST_HANDOFF
 - Owner relayed Dot's partial acceptance result. Verified the corresponding report in working AGENTS.md and both Amsterdam journals; T6 baseline verified by Dot, browser meeting link generation NOT TESTED (owner login required; isolated browser blocked), separate authorized TURN transport BLOCKED. No further service changes or bypass attempts. Owner-only follow-up: create and close a private meeting in a separate ordinary browser with camera/mic denied, report link appeared/not appeared only; do not share the link. Retain the existing Manual gate until provider-supported transport is established.
+
+## 2026-12-18 — LaLune 1.1.6 upstream review
+- Compared Endlad2/LaLune tags 1.1.5...1.1.6: one commit 06e3ff8, 26 files. Actual non-version edits: Android Gradle Maven mirror for buildscript dependency resolution and corrected OpenWRT ToTS source archive checksum (same pinned commit). No VK browser/token, calls/transport or functional UI changes in this tag diff. No changes to CSQTT Core implementation or T6; no runtime validation performed.
