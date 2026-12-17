@@ -230,3 +230,6 @@
 
 ## 2026-12-17 — CHATGPT_R7_P51_VK_EMAIL_QUESTION
 - Owner showed the Russian-language VK recovery-email prompt in the embedded T6 browser and asked whether it is possible to add email. Explained that the native VK account prompt can be handled manually with the owner's email and confirmation code, or dismissed via its close button; not a CSQTT Core setting. No account data, QR information or credentials processed, no browser action, deployment, code or service changes.
+
+## 2026-12-17 — CHATGPT_R7_P51_VK_EMAIL_BUTTON
+- Owner reported only VK's recovery-email button doesn't respond; other buttons including close work. Read-only T6 controller PID799332 active NRestarts0, manual WebKit worker PID799880 active, local HTTPS login 200. Current worker intentionally handles user-initiated HTTPS new-window navigation in same view; independent provider popup/window behavior may be incompatible, unconfirmed. General noVNC pointer failure unlikely given owner's other buttons work. Recovery email is optional for CSQTT: suggested dismissing vendor notice or managing recovery email in official VK app/standard browser. No credential/QR/page data inspected, no service restart, production change or user account action.
