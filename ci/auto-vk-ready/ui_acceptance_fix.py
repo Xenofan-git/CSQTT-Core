@@ -103,3 +103,10 @@ p=root/'headless_main.go';s=p.read_text()
 a='\t\tif app.core != nil && app.core.GetSettings().AuthMode == "autoApi" {'
 repl(a,'\t\tif app.core != nil && app.core.GetSettings().AuthMode == "autoVk" {\n\t\t\thttp.Error(w, libs.AutoVKCallsUnavailable, http.StatusConflict)\n\t\t\treturn\n\t\t}\n'+a,2)
 p.write_text(s)
+
+# Keep the Manual contract test, replacing only the obsolete Auto dependency.
+p=root/'vk_manual_api_linux_test.go';s=p.read_text()
+repl('"openVkTokenTab(source,slot)", "initializeVkTokenTab()", "if(!manual)showVkImport(true)"', '''"openVkTokenTab('manual',slot)", "initializeVkTokenTab()", "if(source!=='manual')return;", "await autoVkCardAuthorize(slot)", "id=\\"toggleVkImport\\""''')
+a='\n}\n\nfunc TestManualModeExplicitCopyOnly'
+repl(a,'\n\tif strings.Contains(html, "if(!manual)showVkImport(true)") {\n\t\tt.Fatal("Auto VK must not open the legacy Manual import from the card")\n\t}'+a)
+p.write_text(s)
