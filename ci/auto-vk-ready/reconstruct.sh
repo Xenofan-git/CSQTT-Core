@@ -10,4 +10,9 @@ bash ci/r7-p51-vk-accounts/reconstruct.sh
 )
 python3 ci/auto-vk-ready/ui.py candidate/controller/frontend/index.html
 
+cp candidate/controller/frontend/index.html dist/auto-vk-ui-baseline.html
+python3 ci/auto-vk-ready/ui_acceptance_fix.py candidate/controller
+node ci/auto-vk-ready/test_acceptance_node.js dist/auto-vk-ui-baseline.html candidate/controller/frontend/index.html | tee dist/auto-vk-node-ui.log
+rm dist/auto-vk-ui-baseline.html
+
 python3 ci/auto-vk-ready/test_navigation.py candidate/controller/vk-browser-runtime.py

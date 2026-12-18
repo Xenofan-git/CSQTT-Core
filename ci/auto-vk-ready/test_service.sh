@@ -38,9 +38,17 @@ curl_panel --fail -b "$work/cookie" "$base/api/vk/auto-config" | jq -e '.stage==
 test "$(curl_panel -o /dev/null -w '%{http_code}' -b "$work/cookie" -H "Origin: $base" -X POST "$base/api/vk/browser/start?source=autoVk&action=auto-authorize&account=1")" = 409
 curl_panel --fail -b "$work/cookie" -H "Origin: $base" -H 'Content-Type: application/json' --data '{"clientId":"123456","origin":"https://panel.example.test"}' "$base/api/vk/auto-config?account=1" | jq -e '.stage=="configured" and .redirectURI=="https://panel.example.test/api/vk/auto/callback" and (.callsVerified|not) and (.transportVerified|not)' >/dev/null
 test "$(stat -c '%a' "$HOME/.la-lune/vk-auto-id/session.json")" = 600
+curl_panel --fail -b "$work/cookie" "$base/api/settings" | jq '.authMode = "autoVk"' > "$work/settings.json"
+curl_panel --fail -b "$work/cookie" -H "Origin: $base" -H 'Content-Type: application/json' --data-binary @"$work/settings.json" "$base/api/settings" | jq -e '.ok' >/dev/null
 stop
 start
 login
+curl_panel --fail -b "$work/cookie" "$base/api/settings" | jq -e '.authMode=="autoVk"' >/dev/null
+for path in connect reconnect; do
+ test "$(curl_panel -o "$work/refusal" -w '%{http_code}' -b "$work/cookie" -H "Origin: $base" -H 'Content-Type: application/json' --data '{"id":1}' "$base/api/vpn/$path?account=1")" = 409
+ grep -Fq 'Calls API и TURN не подтверждены' "$work/refusal"
+done
+echo 'PASS: local Auto mode without a provider token survives restart; direct connect and reconnect are denied without launching transport'
 curl_panel --fail -b "$work/cookie" "$base/api/vk/auto-config" | jq -e '.clientId=="123456" and .stage=="configured" and (.hasLocalToken|not)' >/dev/null
 test "$(curl_panel -o /dev/null -w '%{http_code}' -b "$work/cookie" "$base/api/vk/auto/callback")" = 410
 test "$(ip route show table all)" = "$route"

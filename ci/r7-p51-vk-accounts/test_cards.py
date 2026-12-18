@@ -29,6 +29,8 @@ for width in (360, 390, 1280):
                         fixture["second"] = True
                         fixture["accounts"].append({"slot": 2, "manualProfile": False, "autoProfile": False})
                 return r.fulfill(json=fixture)
+            if u.path.endswith("/vk/auto-config"):
+                return r.fulfill(json={"account":fixture["active"],"clientId":"","stage":"unconfigured","reason":"Приложение не настроено"})
             if u.path.endswith("/vk/browser/start"):
                 q = urllib.parse.parse_qs(u.query)
                 calls.append(q)
@@ -60,12 +62,11 @@ for width in (360, 390, 1280):
         tab.close()
         assert not calls and not page.locator("#vkBrowserOverlay").is_visible()
         page.locator("#authMode").select_option("autoVk")
-        with page.expect_popup() as opened:
-            get_token.click()
-        opened.value.get_by_text("Выдача токена недоступна:", exact=False).wait_for()
-        opened.value.close()
+        get_token.click()
+        page.wait_for_function("document.activeElement.id === 'autoVkClientId'")
+        assert len(context.pages)==1 and not calls
+        page.locator("#toggleVkImport").click()
         assert page.locator("#vkTokenInput").is_visible()
-        assert not calls
         direct = context.new_page()
         direct.goto("https://csqtt-vk.test/#vk-token-copy")
         direct.get_by_text("Откройте эту вкладку кнопкой", exact=False).wait_for()

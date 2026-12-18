@@ -1,8 +1,8 @@
 name: CSQTT Core Auto VK configuration candidate
 on:
   push:
-    branches: [candidate/auto-vk-config-20261218]
-    paths: ['ci/auto-vk-ready/**', '.github/workflows/auto-vk-ready.yml']
+    branches: [candidate/auto-vk-config-20261218, candidate/auto-vk-ui-20261218]
+    paths: ['ci/auto-vk-ready/**', 'ci/r7-p51-vk-accounts/test_cards.py', '.github/workflows/auto-vk-ready.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -67,6 +67,7 @@ jobs:
       - run: |
           set -o pipefail
           .venv/bin/python ci/auto-vk-ready/test_ui.py candidate/controller/frontend/index.html dist/auto-vk-screens | tee dist/auto-vk-ui.log
+          .venv/bin/python ci/auto-vk-ready/test_acceptance_ui.py candidate/controller/frontend/index.html dist/auto-vk-screens | tee dist/auto-vk-acceptance-ui.log
           .venv/bin/python ci/r7-p51-vk-accounts/test_cards.py candidate/controller/frontend/index.html | tee dist/vk-accounts-ui.log
           .venv/bin/python ci/r7-p51-vk-browsing/test_paste.py candidate/controller/frontend/index.html | tee dist/vk-paste-ui.log
       - uses: actions/upload-artifact@v4
